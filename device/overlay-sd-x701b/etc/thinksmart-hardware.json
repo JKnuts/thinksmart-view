@@ -1,0 +1,8 @@
+{
+  "model": "sd-x501f",
+  "variant": "sd-x701b",
+  "name": "Lenovo Smart Display 10 (SD-X701B)",
+  "board": "apq8053-lenovo-sd-x701b-boe",
+  "storage_gb": 4,
+  "amp": "ti,tas5825m@1-0049"
+}
