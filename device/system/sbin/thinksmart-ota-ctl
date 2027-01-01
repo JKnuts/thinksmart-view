@@ -90,7 +90,9 @@ MOD_PLUGIN_ID = {
 }
 # 2026-12-08 Claude r27: seconds a restarted service gets to open its port. Measured on the device: the voice client
 # needs 8.1–9.2 s, the hub about 18 s (the old flat 8 s made every update touching them roll itself back).
-MOD_PORT_WAIT = {'client': 45.0, 'hub': 75.0}
+# sd-x701b: this SoC starts the hub slower (ASR init ~46 s under restart load; measured port-ready
+# ~79-81 s on 2027-01-01, upstream 75 s wait rolled back a healthy update). Give hub/client more time.
+MOD_PORT_WAIT = {'client': 90.0, 'hub': 180.0}
 DEFAULT_PORT_WAIT = 20.0
 # Unit files of the module services: a changed unit restarts its module (like tools/sync_device.py).
 _UNIT_MOD = {unit: mod for mod, (_kind, unit) in MOD_RESTARTS.items()}
