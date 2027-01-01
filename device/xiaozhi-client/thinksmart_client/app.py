@@ -3789,6 +3789,23 @@ class Client:
             ok = await self.bt.disconnect(disconnect)
         return ok
 
+    async def set_bluetooth_name(self, name) -> dict:
+        if not isinstance(name, str):
+            return {'ok': False, 'bad_request': True, 'error': '设备名称必须是文本'}
+        s = name.strip()
+        if not s:
+            return {'ok': False, 'bad_request': True, 'error': '设备名称不能为空'}
+        if len(s) > 48:
+            return {'ok': False, 'bad_request': True, 'error': '设备名称不能超过 48 个字符'}
+        if any(ord(ch) < 32 or ch == '\x7f' for ch in s):
+            return {'ok': False, 'bad_request': True, 'error': '设备名称不能包含控制字符'}
+        if s.startswith('-'):
+            return {'ok': False, 'bad_request': True, 'error': '设备名称不能以 - 开头'}
+        ok, err = await self.bt.set_alias(s)
+        if not ok:
+            return {'ok': False, 'error': err or '设置蓝牙名称失败'}
+        return {'ok': True, 'name': s}
+
     async def _init_airplay(self):
         from . import net_ctl
         lock = getattr(self, 'airplay_lock', None)
@@ -3842,6 +3859,19 @@ class Client:
             self.airplay_state = st
             if st.get('ok'):
                 await remember_airplay_pref(self, bool(st.get('enabled')))
+            self.events.publish('airplay', st)
+            return st
+
+    async def restart_airplay(self) -> dict:
+        from . import net_ctl
+        lock = getattr(self, 'airplay_lock', None)
+        if lock is None:
+            lock = self.airplay_lock = asyncio.Lock()
+        async with lock:
+            self._airplay_gen = getattr(self, '_airplay_gen', 0) + 1
+            st = await asyncio.get_running_loop().run_in_executor(None, net_ctl.restart_airplay_sync)
+            self._airplay_gen = getattr(self, '_airplay_gen', 0) + 1
+            self.airplay_state = st
             self.events.publish('airplay', st)
             return st
 

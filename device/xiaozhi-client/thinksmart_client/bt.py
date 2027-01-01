@@ -63,6 +63,8 @@ class Bluetooth:
         self._streaming_since = None
         self._send_lock = asyncio.Lock()
         self._capture_ev = None
+        self._cmd_seq = 0
+        self._pending_cmds = {}
         self.remote = None
 
     # ---- what the page shows ----
@@ -115,6 +117,11 @@ class Bluetooth:
                         continue
                     if isinstance(msg.get('state'), dict):
                         self._on_state(msg['state'])
+                    elif isinstance(msg.get('cmd_reply'), dict):
+                        rep = msg['cmd_reply']
+                        fut = self._pending_cmds.pop(rep.get('id'), None)
+                        if fut is not None and not fut.done():
+                            fut.set_result(rep)
                     elif self.remote and isinstance(msg.get('remote'), dict):
                         try:
                             self.remote.receive(msg['remote'])
@@ -132,6 +139,10 @@ class Bluetooth:
             await err
             log.warning('bluetooth: helper exited (%s), restarting in %d s', self.proc.returncode, RESTART_AFTER)
             self.proc = None
+            for fut in list(self._pending_cmds.values()):
+                if not fut.done():
+                    fut.set_result({'ok': False, 'error': '蓝牙助手进程已退出'})
+            self._pending_cmds.clear()
             if self.remote:
                 self.remote.offline()
             if self.capture:
@@ -197,6 +208,42 @@ class Bluetooth:
     async def pause(self):
         """Ask the phones to pause (AVRCP); most music apps do."""
         return await self._send({'cmd': 'pause'})
+
+    async def set_alias(self, name: str, timeout: float = 5.0):
+        """Set the BlueZ adapter Alias via bt_helper and wait for confirmation."""
+        if not isinstance(name, str):
+            return False, '设备名称必须是文本'
+        s = name.strip()
+        if not s:
+            return False, '设备名称不能为空'
+        if len(s) > 48:
+            return False, '设备名称不能超过 48 个字符'
+        if any(ord(ch) < 32 or ch == '\x7f' for ch in s):
+            return False, '设备名称不能包含控制字符'
+        if s.startswith('-'):
+            return False, '设备名称不能以 - 开头'
+        if not self.proc or self.proc.stdin.is_closing():
+            return False, '蓝牙服务未就绪'
+        loop = asyncio.get_running_loop()
+        self._cmd_seq += 1
+        req_id = self._cmd_seq
+        fut = loop.create_future()
+        self._pending_cmds[req_id] = fut
+        try:
+            sent = await self._send({'cmd': 'set_alias', 'name': s, 'id': req_id})
+            if not sent:
+                return False, '无法向蓝牙助手发送改名指令'
+            rep = await asyncio.wait_for(fut, timeout=timeout)
+        except asyncio.TimeoutError:
+            return False, '设置蓝牙名称超时'
+        finally:
+            self._pending_cmds.pop(req_id, None)
+        if isinstance(rep, dict) and rep.get('ok'):
+            actual = str(rep.get('name') or s)
+            self.state = dict(self.state, name=actual)
+            self._changed()
+            return True, ''
+        return False, str((rep.get('error') if isinstance(rep, dict) else '') or '设置蓝牙名称失败')
 
     # ---- the sound ----
 

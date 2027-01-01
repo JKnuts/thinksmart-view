@@ -1133,8 +1133,25 @@ def make_app(client: Client, display_ctl=None):
         body, err = await _json_dict(request)
         if err is not None:
             return err
+        if 'alias' in body and len(body) == 1:
+            res = await client.set_bluetooth_name(body.get('alias'))
+            st_code = 200 if res.get('ok') else (400 if res.get('bad_request') else 502)
+            return web.json_response(
+                {k: v for k, v in res.items() if k != 'bad_request'},
+                status=st_code,
+                headers={'Cache-Control': 'no-store'},
+            )
         args = {k: body[k] for k in ('enabled', 'window', 'remove', 'disconnect') if k in body}
         ok = await client.bluetooth(**args)
+        if 'alias' in body:
+            res = await client.set_bluetooth_name(body.get('alias'))
+            if not res.get('ok'):
+                st_code = 400 if res.get('bad_request') else 502
+                return web.json_response(
+                    {'ok': False, 'error': res.get('error') or '设置蓝牙名称失败'},
+                    status=st_code,
+                    headers={'Cache-Control': 'no-store'},
+                )
         return web.json_response({'ok': bool(ok), **({} if ok else {'error': '蓝牙没有响应'})})
 
     _wifi_lock = asyncio.Lock()
@@ -1158,6 +1175,9 @@ def make_app(client: Client, display_ctl=None):
             client.screen.poke('airplay')
             client.events.publish('toast', {'kind': 'info', 'text': '已换成适合 Mac 的画面，请在 Mac 上再选一次这块屏幕'})
             return web.json_response({'ok': True}, headers={'Cache-Control': 'no-store'})
+        if body.get('restart') is True:
+            st = await client.restart_airplay()
+            return web.json_response(st, status=200 if st.get('ok') else 502, headers={'Cache-Control': 'no-store'})
         if 'enabled' not in body or not isinstance(body.get('enabled'), bool):
             return web.json_response({'ok': False, 'error': '参数需要布尔值 enabled'}, status=400)
         st = await client.set_airplay(body['enabled'])

@@ -2819,6 +2819,31 @@ def _check_wake_selection(cfg: dict, patch: dict) -> None:
             raise ApiError(str(exc), 400) from exc
 
 
+def _clean_device_name_soft(raw) -> str:
+    if not isinstance(raw, str):
+        return ''
+    s = raw.strip()
+    s = ''.join(ch for ch in s if ord(ch) >= 32 and ch != '\x7f').strip()
+    if not s or s.startswith('-'):
+        return ''
+    return s[:48]
+
+
+def _validate_device_name(raw) -> str:
+    if not isinstance(raw, str):
+        raise ApiError('设备名称必须是文本')
+    s = raw.strip()
+    if not s:
+        raise ApiError('设备名称不能为空')
+    if len(s) > 48:
+        raise ApiError('设备名称不能超过 48 个字符')
+    if any(ord(ch) < 32 or ch == '\x7f' for ch in s):
+        raise ApiError('设备名称不能包含控制字符')
+    if s.startswith('-'):
+        raise ApiError('设备名称不能以 - 开头')
+    return s
+
+
 def write_client_cfg_patch(patch: dict) -> None:
     """原子更新 ~/.config/thinksmart-client/config.json（保留原有字段与 0644 权限）。"""
     if not patch:
@@ -6242,11 +6267,12 @@ class Admin:
                     'start': str(slp_raw.get('start') or '22:00'),
                     'end': str(slp_raw.get('end') or '07:00'),
                 },
+                'device_name': _clean_device_name_soft(ccfg.get('airplay_name')),
                 'bluetooth': bool(ccfg.get('bluetooth', True)),
                 'bluetooth_detail': {
                     'powered': False,
                     'window': 0,
-                    'name': 'ThinkSmart',
+                    'name': _clean_device_name_soft(ccfg.get('airplay_name')) or 'ThinkSmart',
                     'devices': [],
                 },
                 'airplay': bool(ccfg.get('airplay', True)),
@@ -6255,7 +6281,7 @@ class Admin:
                     'enabled': bool(ccfg.get('airplay', True)),
                     'mirroring': False,
                     'streaming': False,
-                    'name': 'ThinkSmart',
+                    'name': _clean_device_name_soft(ccfg.get('airplay_name')) or 'ThinkSmart',
                 },
                 'alarms_detail': {
                     'items': [],
@@ -6596,7 +6622,7 @@ class Admin:
                                             snap['device']['bluetooth_detail'] = {
                                                 'powered': bool(bt_o.get('powered')),
                                                 'window': max(0, int(bt_o.get('window') or 0)) if isinstance(bt_o.get('window'), (int, float)) else 0,
-                                                'name': str(bt_o.get('name') or 'ThinkSmart')[:40],
+                                                'name': str(bt_o.get('name') or 'ThinkSmart')[:48],
                                                 'devices': bt_devs,
                                             }
                                         elif isinstance(cj.get('bluetooth'), bool):
@@ -6611,13 +6637,19 @@ class Admin:
                                                 'running': bool(ap_o.get('running', ap_en_live)),
                                                 'mirroring': bool(ap_o.get('mirroring')),
                                                 'streaming': bool(ap_o.get('streaming')),
-                                                'name': str(ap_o.get('name') or 'ThinkSmart')[:40],
+                                                'name': str(ap_o.get('name') or 'ThinkSmart')[:48],
                                             }
                                             if ap_o.get('mirroring'):
                                                 snap['device']['airplay_mirroring'] = True
                                         elif isinstance(cj.get('airplay'), bool):
                                             snap['device']['airplay'] = cj['airplay']
                                             snap['device']['airplay_detail']['enabled'] = cj['airplay']
+                                        if not snap['device'].get('device_name'):
+                                            snap['device']['device_name'] = (
+                                                snap['device']['airplay_detail'].get('name')
+                                                or snap['device']['bluetooth_detail'].get('name')
+                                                or 'ThinkSmart'
+                                            )
                                         cu = cj.get('update')
                                         if isinstance(cu, dict) and cu.get('self_managed'):
                                             snap['device']['update']['self_managed'] = True
@@ -9480,8 +9512,99 @@ class Admin:
             except Exception as e:
                 raise ApiError(fmt_net_err(e, '机身蓝牙服务'), 502)
             await asyncio.sleep(0.25)
-            bt_msg = '已开放蓝牙搜索配对（手机蓝牙里找 ThinkSmart 连接）' if bt_body.get('window') else ('已移除该蓝牙设备' if 'remove' in bt_body else '已断开该蓝牙设备')
-            return jok(note=bt_msg, **(await self._full_settings()))
+            snap_bt = await self._full_settings()
+            bt_nm = (snap_bt.get('device') or {}).get('bluetooth_detail', {}).get('name') or 'ThinkSmart'
+            bt_msg = f'已开放蓝牙搜索配对（手机蓝牙里找「{bt_nm}」连接）' if bt_body.get('window') else ('已移除该蓝牙设备' if 'remove' in bt_body else '已断开该蓝牙设备')
+            return jok(note=bt_msg, **snap_bt)
+
+        if action == 'set_device_name':
+            name = _validate_device_name(d.get('name'))
+
+            def _save_name():
+                with self.cfg_lock:
+                    write_client_cfg_patch({'airplay_name': name})
+
+            await asyncio.get_running_loop().run_in_executor(None, _save_name)
+
+            ap_ok, ap_restarted, ap_err = False, False, ''
+            try:
+                async with self.sess.post(
+                    CLIENT_API + '/api/airplay',
+                    json={'restart': True},
+                    timeout=aiohttp.ClientTimeout(total=18.0, sock_connect=2.0),
+                ) as resp:
+                    raw_ap = await read_resp_bounded(resp, 8192)
+                    aj = {}
+                    with contextlib.suppress(Exception):
+                        aj = json.loads(raw_ap.decode('utf-8', errors='replace'))
+                    if resp.status == 200 and isinstance(aj, dict) and aj.get('ok') is not False:
+                        ap_ok = True
+                        ap_restarted = bool(aj.get('restarted', True))
+                    else:
+                        ap_err = str((aj.get('error') if isinstance(aj, dict) else '') or f'HTTP {resp.status}')[:120]
+            except (asyncio.TimeoutError, TimeoutError):
+                ap_err = '重启 AirPlay 超时'
+            except Exception as e:
+                ap_err = fmt_net_err(e, '机身 AirPlay 服务')
+
+            bt_ok, bt_err = False, ''
+            try:
+                async with self.sess.post(
+                    CLIENT_API + '/api/bluetooth',
+                    json={'alias': name},
+                    timeout=aiohttp.ClientTimeout(total=8.0, sock_connect=2.0),
+                ) as resp:
+                    raw_bt = await read_resp_bounded(resp, 8192)
+                    bj = {}
+                    with contextlib.suppress(Exception):
+                        bj = json.loads(raw_bt.decode('utf-8', errors='replace'))
+                    if resp.status == 200 and isinstance(bj, dict) and bj.get('ok') is True:
+                        bt_ok = True
+                    else:
+                        bt_err = str((bj.get('error') if isinstance(bj, dict) else '') or f'HTTP {resp.status}')[:120]
+            except (asyncio.TimeoutError, TimeoutError):
+                bt_err = '设置蓝牙名称超时'
+            except Exception as e:
+                bt_err = fmt_net_err(e, '机身蓝牙服务')
+
+            await asyncio.sleep(0.25)
+            snap = await self._full_settings()
+            log.info('settings/device set_device_name=%r ap_ok=%s ap_restarted=%s bt_ok=%s', name, ap_ok, ap_restarted, bt_ok)
+            if ap_ok and bt_ok:
+                note_s = (
+                    f'设备名称已改为「{name}」，AirPlay 和蓝牙已同步生效'
+                    if ap_restarted
+                    else f'设备名称已改为「{name}」，蓝牙已同步生效（AirPlay 当前未开启，开启后生效）'
+                )
+                return jok(
+                    note=note_s,
+                    device_name=name,
+                    airplay_ok=True,
+                    airplay_restarted=ap_restarted,
+                    bluetooth_ok=True,
+                    **snap,
+                )
+            if ap_ok and not bt_ok:
+                err_s = (
+                    f'AirPlay 名称已改为「{name}」，但蓝牙改名失败：{bt_err}'
+                    if ap_restarted
+                    else f'AirPlay 配置已保存为「{name}」（当前未开启），但蓝牙改名失败：{bt_err}'
+                )
+            elif bt_ok and not ap_ok:
+                err_s = f'蓝牙名称已改为「{name}」（配置已保存），但 AirPlay 同步失败：{ap_err}'
+            else:
+                err_s = f'配置已保存，但 AirPlay 与蓝牙均未同步成功（AirPlay：{ap_err}；蓝牙：{bt_err}）'
+            body_err = _COMPACT_JSON_ENC({
+                'ok': False,
+                'error': err_s,
+                'partial': bool(ap_ok or bt_ok),
+                'device_name': name,
+                'airplay_ok': ap_ok,
+                'airplay_restarted': ap_restarted,
+                'bluetooth_ok': bt_ok,
+                **snap,
+            }).encode('utf-8')
+            return web.Response(status=502, body=body_err, content_type='application/json', charset='utf-8', headers=NO_STORE)
 
         if action == 'alarm_ctl':
             if d.get('stop_ringing'):

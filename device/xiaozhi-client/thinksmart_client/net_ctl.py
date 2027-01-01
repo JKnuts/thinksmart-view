@@ -680,3 +680,46 @@ def set_airplay_sync(enabled: bool) -> dict:
         err = (r.stderr or r.stdout or 'AirPlay 服务操作失败').strip()
         st.update(ok=False, error=err.splitlines()[-1][:120] if err else 'AirPlay 服务操作失败')
     return st
+
+
+def restart_airplay_sync() -> dict:
+    with _AIRPLAY_MEMO_LOCK:
+        _AIRPLAY_MEMO['at'] = 0.0
+    st = airplay_status_sync(force=True)
+    if not st.get('available'):
+        st.update(ok=False, restarted=False, error='这台大屏上没有投屏组件')
+        return st
+    if not st.get('enabled') and not st.get('running'):
+        # 保持 AirPlay 开关状态不变：关闭时不擅自启动服务
+        st.update(ok=True, restarted=False)
+        return st
+    _, env = _user_bus_env()
+    try:
+        r = subprocess.run(
+            ['systemctl', '--user', 'restart', AIRPLAY_UNIT],
+            capture_output=True, text=True, timeout=15, env=env,
+        )
+    except (OSError, subprocess.SubprocessError) as e:
+        with _AIRPLAY_MEMO_LOCK:
+            _AIRPLAY_MEMO['at'] = 0.0
+        st = airplay_status_sync(force=True)
+        st.update(ok=False, restarted=False, error=str(e)[:120])
+        return st
+    with _AIRPLAY_MEMO_LOCK:
+        _AIRPLAY_MEMO['at'] = 0.0
+    st = airplay_status_sync(force=True)
+    if r.returncode != 0:
+        err = (r.stderr or r.stdout or 'AirPlay 服务重启失败').strip()
+        st.update(ok=False, restarted=False, error=err.splitlines()[-1][:120] if err else 'AirPlay 服务重启失败')
+        return st
+    if not st.get('running'):
+        for _ in range(10):
+            time.sleep(0.2)
+            st = airplay_status_sync(force=True)
+            if st.get('running'):
+                break
+    if not st.get('running'):
+        st.update(ok=False, restarted=False, error='AirPlay 服务重启后未正常运行')
+        return st
+    st.update(ok=True, restarted=True)
+    return st

@@ -22,6 +22,7 @@ State: {"available": bool, "powered": bool, "window": seconds left or 0, "name":
 Errors: {"error": "..."}.
 """
 import json
+import os
 import sys
 import threading
 import time
@@ -40,6 +41,7 @@ BUS = 'org.bluez'
 AGENT_PATH = '/thinksmart/agent'
 WINDOW = 180          # seconds the "add a phone" window stays open at most
 NAME = 'ThinkSmart View'
+CLIENT_CFG_PATH = os.path.expanduser('~/.config/thinksmart-client/config.json')
 ADAPTER = 'org.bluez.Adapter1'
 DEVICE = 'org.bluez.Device1'
 TRANSPORT = 'org.bluez.MediaTransport1'
@@ -47,6 +49,33 @@ PLAYER = 'org.bluez.MediaPlayer1'
 PROPS = 'org.freedesktop.DBus.Properties'
 A2DP_SOURCE = '0000110a-0000-1000-8000-00805f9b34fb'   # the phone's side of the music stream
 AUDIO_AFTER = 3       # seconds after a phone connects: no music channel yet, open it from our side
+
+
+def _clean_name(raw):
+    if not isinstance(raw, str):
+        raise ValueError('设备名称必须是文本')
+    s = raw.strip()
+    if not s:
+        raise ValueError('设备名称不能为空')
+    if len(s) > 48:
+        raise ValueError('设备名称不能超过 48 个字符')
+    if any(ord(ch) < 32 or ch == '\x7f' for ch in s):
+        raise ValueError('设备名称不能包含控制字符')
+    if s.startswith('-'):
+        raise ValueError('设备名称不能以 - 开头')
+    return s
+
+
+def _configured_name():
+    try:
+        if os.path.isfile(CLIENT_CFG_PATH) and not os.path.islink(CLIENT_CFG_PATH):
+            with open(CLIENT_CFG_PATH, 'r', encoding='utf-8') as fh:
+                cfg = json.load(fh)
+            if isinstance(cfg, dict):
+                return _clean_name(cfg.get('airplay_name'))
+    except Exception:
+        pass
+    return NAME
 
 
 def out(obj):
@@ -185,7 +214,7 @@ class Helper:
         try:
             a = self.props(self.adapter, ADAPTER)
             if a.get('Alias') in (None, '', a.get('Name')):
-                self.set_prop(self.adapter, ADAPTER, 'Alias', dbus.String(NAME))
+                self.set_prop(self.adapter, ADAPTER, 'Alias', dbus.String(_configured_name()))
             if self.desired_power is not None:
                 self.set_prop(self.adapter, ADAPTER, 'Powered', dbus.Boolean(self.desired_power))
             if not self.window_open():
@@ -299,6 +328,7 @@ class Helper:
         if cmd == 'remote':
             self.remote_command(msg)
             return
+        req_id = msg.get('id')
         if cmd == 'power':
             self.desired_power = bool(msg.get('on'))
         try:
@@ -310,6 +340,14 @@ class Helper:
                 if not msg.get('on'):
                     self.close_window()
                 self.set_prop(self.adapter, ADAPTER, 'Powered', dbus.Boolean(bool(msg.get('on'))))
+            elif cmd == 'set_alias':
+                alias = _clean_name(msg.get('name'))
+                self.set_prop(self.adapter, ADAPTER, 'Alias', dbus.String(alias))
+                actual = str(self.props(self.adapter, ADAPTER).get('Alias') or '')
+                if actual != alias:
+                    raise RuntimeError(f'蓝牙别名未生效（当前：{actual or "空"}）')
+                if req_id is not None:
+                    out({'cmd_reply': {'id': req_id, 'ok': True, 'name': actual}})
             elif cmd == 'window':
                 if msg.get('seconds'):
                     if self.remote and (self.remote.scan_until or self.remote.pairing):
@@ -334,6 +372,8 @@ class Helper:
                 raise RuntimeError(f'unknown command {cmd!r}')
         except (dbus.DBusException, RuntimeError, ValueError, TypeError) as e:
             out({'error': f'{cmd}: {e}'})
+            if req_id is not None:
+                out({'cmd_reply': {'id': req_id, 'ok': False, 'error': str(e)}})
         self.report()
 
     def _stdin(self):

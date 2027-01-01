@@ -3641,6 +3641,14 @@ html[data-spectrum] body :is(.nav-item.on,.seg button.on,.tabs .on,.btn.tint,.ch
                   <label class="sw-row" data-find="投影 镜像 苹果 iPhone"><span>AirPlay 投屏<small>苹果手机、电脑投画面或放歌</small></span><input class="sw" type="checkbox" id="devAirplayEn" checked></label>
                   <label class="sw-row" data-find="连蓝牙 连手机 手机放歌"><span>蓝牙音箱<small>手机连上后从大屏放声音</small></span><input class="sw" type="checkbox" id="devBtEn" checked></label>
                 </div>
+                <div class="field" data-find="设备名称 名称 改名 投屏名 蓝牙名 AirPlay 蓝牙">设备名称
+                  <div class="inp-row">
+                    <input class="inp" type="text" id="devNameInp" maxlength="48" placeholder="例如：Smart Display 10" spellcheck="false" autocomplete="off" aria-label="设备名称">
+                    <button class="btn sm tint" type="button" id="btnApplyDevName">应用</button>
+                  </div>
+                  <div class="lead" style="margin:0;font-size:12px">AirPlay 和蓝牙里显示的名称</div>
+                  <div class="test-msg" id="resDevName" role="status" aria-live="polite"></div>
+                </div>
                 <div class="lead" id="devAirplayNote"></div>
                 <div class="chips" id="devBtDevsBox"></div>
                 <div class="act-bar">
@@ -7024,7 +7032,7 @@ function touchCfg(el) {
 }
 (() => {
   const view = document.querySelector('[data-view="cfg"]');
-  const notSetting = new Set(['llmFind', 'tutFind', 'ttsPvText', 'qwAddCityInp', 'qwJwtPubKey', 'devTzFilter', 'devTzSel', 'devBri', 'devAutoBri', 'devVol', 'devAlarmVol', 'callLearnTarget', 'qqBindInp', 'wkCustomInp']);
+  const notSetting = new Set(['llmFind', 'tutFind', 'ttsPvText', 'qwAddCityInp', 'qwJwtPubKey', 'devNameInp', 'devTzFilter', 'devTzSel', 'devBri', 'devAutoBri', 'devVol', 'devAlarmVol', 'callLearnTarget', 'qqBindInp', 'wkCustomInp']);
   const noDirtyBtns = new Set(['btnFetchModels', 'btnFetchTutorModels', 'btnCopyStudySec', 'btnRefreshAsrRecent', 'btnStudyClearCal', 'btnClearFoDoubao', 'btnClearFoDeepseek']);
   const onEdit = e => {
     const t = e.target;
@@ -7741,6 +7749,7 @@ function renderAsrRecent(recent) {
 }
 
 
+let devNameDirty = false;
 function renderSettings(j, keep) {
   invalidateFindCache();
   keep = keep || new Set();
@@ -8148,6 +8157,14 @@ function renderSettings(j, keep) {
     : apd.mirroring || apd.streaming ? `正在投到「${apNm}」。`
     : `苹果设备在控制中心里选「${apNm}」就能投。`;
   const btd = dv.bluetooth_detail || {};
+  const curDevName = dv.device_name || apd.name || btd.name || '';
+  const devNameEl = $('devNameInp');
+  if (devNameEl) {
+    devNameEl.dataset.saved = curDevName;
+    if (!devNameDirty && document.activeElement !== devNameEl) {
+      devNameEl.value = curDevName;
+    }
+  }
   renderAdminTz(dv.timezone || null);
   const btDevs = Array.isArray(btd.devices) ? btd.devices : [];
   $('btnOpenBtWindow').textContent = btd.window > 0 ? `手机能搜到了（还有 ${btd.window} 秒）` : '让手机搜到大屏';
@@ -9332,6 +9349,65 @@ $('btnWakeScreen').addEventListener('click', e => devAct(e.currentTarget, { acti
 $('btnAbortVoice').addEventListener('click', e => devAct(e.currentTarget, { action: 'abort_voice' }, '已让小智停下'));
 $('btnStopDeskTimer').addEventListener('click', e => devAct(e.currentTarget, { action: 'stop_desk_timer' }, '计时器已关掉'));
 $('btnOpenBtWindow').addEventListener('click', e => devAct(e.currentTarget, { action: 'bt_ctl', window: true }, '现在用手机搜索蓝牙就能看到大屏'));
+function validateDeviceName(raw) {
+  const s = String(raw == null ? '' : raw).trim();
+  if (!s) return { ok: false, error: '设备名称不能为空' };
+  if (s.length > 48) return { ok: false, error: '设备名称不能超过 48 个字符' };
+  if (/[\x00-\x1f\x7f]/.test(s)) return { ok: false, error: '设备名称不能包含控制字符' };
+  if (s.startsWith('-')) return { ok: false, error: '设备名称不能以 - 开头' };
+  return { ok: true, value: s };
+}
+$('devNameInp').addEventListener('input', () => {
+  const el = $('devNameInp');
+  devNameDirty = el.value.trim() !== (el.dataset.saved || '');
+  setTestMsg('resDevName', '', '');
+});
+$('devNameInp').addEventListener('keydown', e => {
+  if (e.key === 'Enter' && !e.isComposing) {
+    e.preventDefault();
+    $('btnApplyDevName').click();
+  }
+});
+$('btnApplyDevName').addEventListener('click', async e => {
+  const btn = e.currentTarget, inp = $('devNameInp');
+  if (!btn || btn.disabled) return;
+  const v = validateDeviceName(inp.value);
+  if (!v.ok) {
+    setTestMsg('resDevName', v.error, 'bad');
+    toast(v.error, 'error');
+    inp.focus();
+    return;
+  }
+  const orig = btn.textContent;
+  btn.disabled = true;
+  inp.disabled = true;
+  btn.textContent = '应用中…';
+  setTestMsg('resDevName', '正在应用并同步到 AirPlay 和蓝牙…', '');
+  try {
+    const j = await api('api/settings/device', {
+      method: 'POST',
+      json: { action: 'set_device_name', name: v.value },
+      timeout: 25000,
+    });
+    cfgState = j;
+    devNameDirty = false;
+    inp.value = v.value;
+    inp.dataset.saved = v.value;
+    renderSettings(j, new Set(cfgDirty));
+    const msg = j.note || `设备名称已改为「${v.value}」`;
+    setTestMsg('resDevName', '✓ ' + msg, 'ok');
+    toast(msg, 'ok');
+  } catch (err) {
+    const msg = (err && err.message) || '应用设备名称失败';
+    setTestMsg('resDevName', msg, 'bad');
+    toast(msg, 'error');
+    loadSettings().catch(() => {});
+  } finally {
+    btn.disabled = false;
+    inp.disabled = false;
+    btn.textContent = orig;
+  }
+});
 $('devBtDevsBox').addEventListener('click', e => {
   const dis = e.target.closest('[data-btdis]'), rm = e.target.closest('[data-btrm]');
   if (dis) devAct(dis, { action: 'bt_ctl', disconnect: dis.dataset.btdis }, '已断开');
