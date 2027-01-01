@@ -1,0 +1,3 @@
+# SD-X701B ASR 模型 bind mount（/home 空间不足，模型放 /var/lib/xiaozhi-models）
+# 追加到设备 /etc/fstab 后 systemctl daemon-reload && mount -a
+/var/lib/xiaozhi-models  /home/ubuntu/xiaozhi-hub-server/main/xiaozhi-server/models  none  bind,nofail,x-systemd.requires-mounts-for=/home  0  0
