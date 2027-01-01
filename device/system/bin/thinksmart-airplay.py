@@ -878,7 +878,12 @@ def build_cmd(h265: bool = False, for_mac: bool = False, *, mac_hd: bool = False
     mac = get_deterministic_mac()
     name = get_airplay_name()
     convert = ""
-    sink = "waylandsink fullscreen=true"
+    crop = "left=2 right=4 "
+    # 小匠 2026-12-31: sync=false on phone path. With no audio stream the
+    # pulsesink clock may not advance and waylandsink (sync=true,
+    # max-lateness=-1) freezes on the first frame. OTA overwrites this
+    # file: reapply airplay-syncfalse.patch from dell3020 if it returns.
+    sink = "waylandsink fullscreen=true sync=false"
     parser = "h264parse config-interval=-1"
     offset_ns = 40_000_000
     fps = 60 if mac_hd else 30
@@ -902,9 +907,37 @@ def build_cmd(h265: bool = False, for_mac: bool = False, *, mac_hd: bool = False
         convert = " ! videoconvert n-threads=3 dither=none ! video/x-raw,format=BGRx,colorimetry=sRGB"
         # The kiosk shell already fills the screen. Forcing it before window creation fails.
         sink = "waylandsink"
+        crop = ""
     else:
         # 普通入口保持原策略。H.265 单切片视频用四线程按帧解码，H.264 优先低延迟。
-        threads = "thread-type=frame max-threads=4" if h265 else "thread-type=slice max-threads=4"
+        # Round10: iPhone H.264 is single-slice, so slice threading
+        # decodes on one core (1280x1280 media frames: 40 fps slice
+        # vs 87 fps frame T4 / 59 fps frame T2, decode-only bench).
+        # Video playback froze while UI mirroring was fine.
+        threads = "thread-type=frame max-threads=4" if h265 else "thread-type=frame max-threads=2"
+        # 小匠 2026-12-31: phone I420 (590 wide, stride-padded) direct to
+        # waylandsink garbles on this 1200x1920 panel in both H.264/H.265;
+        # NV12 repack also garbled (chroma misread, video evidence).
+        # BGRx is the only clean format so far but froze on first frame
+        # (single-view/autorotate/sync=false all ruled out, rounds 6-7;
+        # buffers keep flowing, so presentation geometry is suspect).
+        # Round8: scale+letterbox to 1280x800 (upstream-validated M8/M10
+        # geometry, output aspect) before BGRx convert, so waylandsink
+        # viewport scaling sees a fixed output-aspect buffer. Local raw
+        # chain at 1280x800 is realtime; 1920x1200 was half-rate.
+        # OTA overwrites this file: reapply airplay-scale1280.patch
+        # from dell3020 if it returns.
+        # Round10: canvas 1280x800 -> 1760x1100 (closer to native
+        # 1920x1200). Full-chain bench (decode+scale+convert+
+        # waylandsink, turbo): 1760x1100 = 34-35 fps, native
+        # 1920x1200 = 28 fps (<30, no headroom). videoscale
+        # n-threads=0 (auto) is the key enabler (1600 canvas:
+        # 36 fps auto vs 26 fps n-threads=2). OTA overwrites
+        # this file: reapply airplay-video1760.patch from dell3020.
+        convert = (" ! videoscale add-borders=true n-threads=0"
+                   " ! video/x-raw,width=1760,height=1100"
+                   " ! videoconvert n-threads=3 dither=none"
+                   " ! video/x-raw,format=BGRx,colorimetry=sRGB")
     cmd = [
         "/usr/bin/stdbuf", "-oL", "-eL",
         UXPLAY_BIN,
@@ -921,8 +954,10 @@ def build_cmd(h265: bool = False, for_mac: bool = False, *, mac_hd: bool = False
             # At 60 fps even 80 ms of A/V scheduling needs five slots. Leaking here
             # discards frames while the sink is still waiting for their presentation time.
             "queue max-size-buffers=6 max-size-bytes=0 max-size-time=0 ! "
-            "videoflip name=autoflip ! "
-            "videocrop name=autocrop ! "
+            # round7: autorotate hook removed; pin identity flip and the
+            # crop it used to compute (phone 590 wide -> L=2,R=4).
+            "videoflip name=autoflip method=none ! "
+            f"videocrop name=autocrop {crop}! "
             # Keep autocrop active, but rename off "autopar" so libuxplay_autorotate.so
             # leaves pixel-aspect-ratio at 1/1 instead of squishing landscape into 16:10.
             "capssetter name=fixpar join=true replace=false "
@@ -1138,12 +1173,13 @@ def single_cmd(standard: list[str], auto_hevc: bool) -> list[str]:
         cmd.append("-h265")
     cmd[cmd.index("-vp")+1] += " name=ts_parser"
     cmd[cmd.index("-vd")+1] += " name=ts_decoder"
-    # The rotation plug-in assumes a letterboxed desktop when the output
-    # is extra wide. A rotated 590x1280 mobile stream is already unpadded.
-    # The profile applies independent iPhone portrait and iPad landscape
-    # crops after rotation. Keep square pixels for every sender.
-    i = cmd.index("-vc") + 1
-    cmd[i] = cmd[i].replace("name=autocrop", "name=ts_crop")
+    # SD-X701B adaptation (2026-12-31): do NOT rename autocrop to
+    # ts_crop. The profile only crops when the device is physically
+    # upright (dir=1/3); renaming handed crop control to it and lost
+    # autorotate's landscape letterbox crop (L/R=136 on 1280x590),
+    # shrinking YouTube from ~1920x1080 to ~1512x850 on this panel.
+    # Keeping name=autocrop lets autorotate crop in every direction;
+    # the profile's upright portrait zoom no longer applies.
     # A tall phone frame can be larger than the landscape surface. Keep
     # the original Wayland fullscreen option for the compositor viewport.
     return cmd
@@ -1164,8 +1200,15 @@ def main() -> int:
     env["PULSE_SERVER"] = f"unix:{RUNTIME_DIR}/pulse/native"
     env["DBUS_SESSION_BUS_ADDRESS"] = f"unix:path={RUNTIME_DIR}/bus"
     env.setdefault("GST_DEBUG", "*:2,vadisplay:0")
-    if Path(AUTOROTATE_SO).exists():
-        env["LD_PRELOAD"] = AUTOROTATE_SO
+    # 小匠 2026-12-31 round9: autorotate restored. Round7 removed it while
+    # hunting the BGRx first-frame freeze, but round8 showed the freeze was
+    # presentation geometry: scale+letterbox to a fixed 1280x800 canvas
+    # cured it. Without autorotate the phone stream never rotates, so
+    # landscape content stays a small portrait strip. Keep the fixed
+    # canvas; if freeze returns, roll back to
+    # thinksmart-airplay.py.bak-20261231-autorotate. OTA overwrites this
+    # file: reapply airplay-autorotate.patch from dell3020.
+    env["LD_PRELOAD"] = AUTOROTATE_SO
 
     shutting_down = False
     shutdown_event = threading.Event()
@@ -1225,6 +1268,16 @@ def main() -> int:
     expected_restart = False
     h265_runtime = False
     mac_hd = mac_hd_supported()
+    # 小匠 2026-12-31 round6: single-view disabled while hunting the
+    # BGRx first-frame freeze; round8 proved the freeze was presentation
+    # geometry (fixed 1760x1100 canvas cured it) and round9 restored
+    # autorotate cleanly. Round12: restore single-view upstream logic
+    # (single receiver, no Mac HD entry, portrait crop-zoom when the
+    # device is physically upright). single_cmd derives from the phone
+    # build_cmd, so canvas/BGRx/sync=false/frame-threads carry over.
+    # If freeze/misalignment returns, roll back to
+    # thinksmart-airplay.py.bak-20261231-single. OTA overwrites this
+    # file: reapply airplay-single.patch from dell3020.
     single = single_supported()
     if single:
         env["LD_PRELOAD"] = AUTOROTATE_SO + ":" + SINGLE_PROFILE
