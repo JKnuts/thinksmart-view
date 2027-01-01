@@ -1,29 +1,9 @@
 #!/opt/thinksmart-addons/venv/bin/python
-"""ThinkSmart View home page service (round 109, 2026-11-09).
+"""ThinkSmart View home page service (http://127.0.0.1:8095/).
 
-Serves our own home page (clock / weather / lunar calendar / music card / app tiles) on
-http://127.0.0.1:8095/. The kiosk keeps showing XiaoZhi's page (127.0.0.1:8090, untouched,
-it owns Wi-Fi setup and the alarm screen); /usr/local/share/thinksmart-monitor/home_overlay.js
-lays this page over it as a full-screen frame and hides it again for 「小智」.
-
-Also the phone -> screen message board: the intercom phone page (VPN only) posts messages here,
-the kiosk overlay shows unread ones until 「收到」 is tapped, then the text is read out once
-through the study service's shared voice channel.
-
-API (loopback only, Host must be 127.0.0.1:8095 / localhost:8095, foreign Origins refused):
-  GET  /                      home page              GET /apps.json   app tiles (config driven)
-  GET  /api/home/state        music / study / focus / messages summary (one poll for the page)
-  GET  /api/home/weather      cached QWeather (key read from the hub's private config)
-  GET  /api/home/worldclock/weather   weather of the cities on the world clock page (asked for only while it is open)
-  GET  /api/home/calendar?ym=YYYY-MM   month grid + today (lunar, solar terms, festivals, holidays)
-  POST /api/home/music {action}  /sleep {minutes|tracks|cancel}  /study {enabled}  /focus {...}
-  GET|POST /api/home/sleepmode   sleep sessions (sound + timer + own volume; screen off), see thinksmart-qqmusic.py
-  GET  /api/home/inbox        unread messages (kiosk overlay)   POST /api/home/inbox/ack {id}
-  GET  /api/home/messages     recent messages; POST /api/home/messages {text} needs X-TS-Internal: 1
-                              and no Origin (only the intercom relay can add messages)
-  2026-11-12: messages carry who (FAMILY), voice transcripts, tag 'home' (到家了) / 'remind' (due time);
-  POST /api/home/messages/quick {quick} (internal) sets the screen's quick replies, /messages/cancel {id} drops a
-  pending reminder, /messages/tool (internal) is 小麦's: send / read / remind / reminders / cancel
+Serves the big-screen home shell (clock, weather, lunar calendar, music, tools, family
+message board, photos, market, Home Assistant quick panel) behind home_overlay.js.
+See docs/CODE_MAP.md for the full route & module index.
 """
 from __future__ import annotations
 import array
@@ -104,6 +84,10 @@ try:
     import thinksmart_tz as _tz_mod
 except Exception:
     _tz_mod = None
+try:
+    import thinksmart_ha as _ts_ha
+except Exception:
+    _ts_ha = None
 
 _IO_POOL = concurrent.futures.ThreadPoolExecutor(max_workers=4, thread_name_prefix='home-io')
 atexit.register(_IO_POOL.shutdown, False)
@@ -6916,7 +6900,7 @@ def make_app(inbox=None, countdowns=None):
     app = web.Application(client_max_size=2100 * 1024, middlewares=[guard])
 
     def internal(request):
-        if request.headers.get('Origin') is not None or request.headers.get('X-TS-Internal') != '1':
+        if request.headers.get('X-TS-Internal') != '1' or any(request.headers.get(h) is not None for h in ('Origin', 'Referer', 'Sec-Fetch-Site', 'Sec-Fetch-Mode')):
             raise web.HTTPForbidden()
 
     async def body_of(request, max_bytes=16384):
@@ -6937,7 +6921,7 @@ def make_app(inbox=None, countdowns=None):
     static_cache = {}
     # Keep the shared shell hot. Load optional pages only on request.
     lazy_assets = {'vista.css', 'vista.js', 'spectrum.css', 'spectrum.js', 'buddy.js',
-                   'gallery.js', 'photo_frame.js', 'photo_frame.css', 'photo_core.js'}
+                   'gallery.js', 'photo_frame.js', 'photo_frame.css', 'photo_core.js', 'ha_panel.js', 'ha_panel.css'}
 
     def _static_etag(st):
         return f'"{st.st_ino:x}-{st.st_mtime_ns:x}-{st.st_size:x}"'
@@ -7063,7 +7047,7 @@ def make_app(inbox=None, countdowns=None):
         return web.Response(body=data, content_type=ctype, headers=headers)
 
     csp = ("default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; media-src 'self'; "
-           "img-src 'self' data: http://127.0.0.1:8091 http://localhost:8091 https://*.gtimg.cn http://*.gtimg.cn https://gtimg.cn https://*.qq.com http://*.qq.com https://qq.com https://*.qlogo.cn http://*.qlogo.cn https://*.qpic.cn http://*.qpic.cn; connect-src 'self' http://127.0.0.1:8091 http://localhost:8091; "
+           "img-src 'self' data: http://127.0.0.1:8091 http://localhost:8091 https://*.gtimg.cn http://*.gtimg.cn https://gtimg.cn https://*.qq.com http://*.qq.com https://qq.com https://*.qlogo.cn http://*.qlogo.cn https://*.qpic.cn http://*.qpic.cn https://*.music.126.net http://*.music.126.net https://*.126.net; connect-src 'self' http://127.0.0.1:8091 http://localhost:8091; "
            "frame-ancestors 'self' http://127.0.0.1:8090 http://localhost:8090")
 
     state_etag_memo = {'sem_key': None, 'etag': ''}
@@ -7149,7 +7133,7 @@ def make_app(inbox=None, countdowns=None):
 
     def _plg_on(pid: str) -> bool:
         if _ts_plugins is None:
-            return pid != 'muse'
+            return pid not in ('muse', 'home_assistant')
         return _ts_plugins.is_plugin_enabled(pid)
 
     def _plg_off_resp(msg: str):
@@ -7577,15 +7561,13 @@ def make_app(inbox=None, countdowns=None):
             msgs = {'recent': rec_msgs, 'unread': len(unr_msgs), 'ver': ver}
             inbox_state_memo.update(ver=ver, msgs=msgs)
         tmr = desk_timer.public()
-        amb_owned = bool(any(ambient_owner.values()))
+        amb_owned = any(ambient_owner.values())
         now_dt = dt.datetime.now(_local_tz())
         today_cd = now_dt.date()
         tz_key_cur = _tz_key(_local_tz())
         cds_sum = countdowns.state_summary(today_cd)
-        cd_oseq = countdowns.open_ui_seq
-        cd_cseq = countdowns.close_ui_seq
-        cd_ofresh = countdowns.is_open_ui_fresh()
-        cd_cfresh = countdowns.is_close_ui_fresh()
+        cd_oseq, cd_cseq = countdowns.open_ui_seq, countdowns.close_ui_seq
+        cd_ofresh, cd_cfresh = countdowns.is_open_ui_fresh(), countdowns.is_close_ui_fresh()
         tw = await _tutor_wake_token_async()
         al_items = alarms_memo['items'] if want_client_alarms else []
         al_sig = alarms_memo.get('sig') if want_client_alarms else ()
@@ -7598,13 +7580,12 @@ def make_app(inbox=None, countdowns=None):
         extra_ids = ','.join(str((w_cfg_s.get('city_ids') or {}).get(c) or '') for c in w_extras)
         w_sig = f'{w_city}|{",".join(w_extras)}|{w_cid}|{extra_ids}|{w_qw_on}|{weather.seq}'
         h_theme = get_config_home_theme()
-        theme_sig = (str(h_theme.get('active') or 'classic'), tuple(h_theme.get('dock_order') or ()), str(h_theme.get('backdrop') or ''), tuple(h_theme.get('dock_hidden') or ()))   # r86: + 隐藏的底栏按钮
+        theme_sig = (str(h_theme.get('active') or 'classic'), tuple(h_theme.get('dock_order') or ()), str(h_theme.get('backdrop') or ''), tuple(h_theme.get('dock_hidden') or ()))
         ph_on = _plg_on('photos')
         ph_sum = await _photos_summary_fast_async() if ph_on else {'count': 0, 'rev': 0, 'fit_mode': 'collage', 'interval': 15, 'active_album': ''}
         ph_cmd_fresh = bool(ph_on and photo_cmd_box['seq'] > 0 and (time.monotonic() - photo_cmd_box['at']) < 12.0)
         ph_out = {
-            **ph_sum,
-            'enabled': ph_on,
+            **ph_sum, 'enabled': ph_on,
             'cmd_seq': photo_cmd_box['seq'] if ph_on else 0,
             'cmd_action': photo_cmd_box['action'] if ph_cmd_fresh else '',
             'cmd_album': photo_cmd_box['album'] if ph_cmd_fresh else '',
@@ -7615,17 +7596,18 @@ def make_app(inbox=None, countdowns=None):
             await _io(_load_checkins)
         chk_sum = _checkins_summary(now_dt)
         sched_ver = sched_ver_box['ver']
-        sem_key = (tz_key_cur, value['music'], value['study'], tmr, ver, amb_owned, today_cd.isoformat(), countdowns.version, cd_oseq, cd_ofresh, cd_cseq, cd_cfresh, tw, al_sig, w_sig, chk_sum, sched_ver, pflags_sig, theme_sig, ph_sig)
-        if state_etag_memo['sem_key'] == sem_key and state_etag_memo.get('sem_bytes'):
+        ha_rev = _ts_ha.panel_revision(STATE) if _ts_ha and pflags.get('home_assistant') else ''
+        sem_key = (ha_rev, tz_key_cur, value['music'], value['study'], tmr, ver, amb_owned, today_cd.isoformat(), countdowns.version, cd_oseq, cd_ofresh, cd_cseq, cd_cfresh, tw, al_sig, w_sig, chk_sum, sched_ver, pflags_sig, theme_sig, ph_sig)
+        sem_bytes = state_etag_memo.get('sem_bytes')
+        if sem_bytes and state_etag_memo['sem_key'] == sem_key:
             etag = state_etag_memo['etag']
-            sem_bytes = state_etag_memo['sem_bytes']
         else:
-            sem_bytes = json.dumps({'music': value['music'], 'study': value['study'], 'timer': tmr, 'messages': msgs,
-                                    'ambient_owned': amb_owned, 'countdowns': dict(cds_sum, open_seq=cd_oseq, open_fresh=cd_ofresh, close_seq=cd_cseq, close_fresh=cd_cfresh),
-                                    'tutor_wake': tw, 'alarms': al_items, 'alarms_total': alarms_memo['total'] if want_client_alarms else 0, 'weather_city': w_city,
-                                    'weather_cities': [w_city, *w_extras], 'weather_sig': w_sig, 'checkins': chk_sum,
-                                    'schedules_ver': sched_ver, 'plugins': pflags, 'home_theme': h_theme, 'photos': ph_out},
-                                   ensure_ascii=False, separators=(',', ':')).encode('utf-8')
+            body = {'music': value['music'], 'study': value['study'], 'timer': tmr, 'messages': msgs,
+                    'ambient_owned': amb_owned, 'countdowns': dict(cds_sum, open_seq=cd_oseq, open_fresh=cd_ofresh, close_seq=cd_cseq, close_fresh=cd_cfresh),
+                    'tutor_wake': tw, 'alarms': al_items, 'alarms_total': alarms_memo['total'] if want_client_alarms else 0, 'weather_city': w_city,
+                    'weather_cities': [w_city, *w_extras], 'weather_sig': w_sig, 'checkins': chk_sum,
+                    'schedules_ver': sched_ver, 'plugins': pflags, 'ha_rev': ha_rev, 'home_theme': h_theme, 'photos': ph_out}
+            sem_bytes = json.dumps(body, ensure_ascii=False, separators=(',', ':')).encode('utf-8')
             etag = _etag_of(sem_bytes)
             state_etag_memo.update(sem_key=sem_key, etag=etag, sem_bytes=sem_bytes)
         if etag_matches(request.headers.get('If-None-Match'), etag):
@@ -13926,6 +13908,8 @@ def make_app(inbox=None, countdowns=None):
         '/api/home/muse/card/action', '/api/home/muse/family',
     ):
         app.router.add_route('OPTIONS', path, preflight)
+    if _ts_ha is not None:
+        _ts_ha.register_home_routes(app, state_dir=STATE, plg_on=_plg_on, internal_check=internal, body_of=body_of, io_runner=_io, static_file=static_file)
     return app
 
 

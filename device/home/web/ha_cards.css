@@ -1,0 +1,74 @@
+/* The details sheet above the page and below the confirmation. */
+#haPage #hcOverlay { position:absolute; inset:0; z-index:3; background:#040b1aa6; display:grid; place-items:center; }
+#haPage #hcSheet {
+  width:min(94%,780px); max-height:92%; min-height:0; background:var(--ha-sheet-bg,var(--ha-bg)); color:var(--ha-text); border-radius:32px;
+  border:1px solid var(--ha-sheet-line,var(--ha-line)); display:flex; flex-direction:column; overflow:hidden;
+}
+#haPage #hcSheet { --press:var(--fill,var(--tone)); --on-press:var(--on-fill,var(--ha-sheet-bg,var(--ha-bg))); }
+#haPage #hcSheet header { display:flex; align-items:center; gap:16px; flex-shrink:0; padding:18px 24px; border-bottom:1px solid var(--ha-sheet-line,var(--ha-line)); }
+#haPage #hcSheet header>div:first-of-type { flex:1; min-width:0; }
+#haPage #hcTitle { font-size:27px; line-height:1.3; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
+#haPage #hcSub { display:block; font-size:19px; line-height:1.35; color:var(--ha-sub); overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
+#haPage #hcMark { --disc:54px; }
+#haPage #hcMark.on { background:var(--fill,var(--tone)); color:var(--on-fill,var(--ha-sheet-bg,var(--ha-bg))); }
+#haPage #hcMark.bad { --tone:var(--hc-red); }
+#haPage #hcSheet [data-hc=close] { width:56px; height:56px; border-radius:50%; background:var(--ha-sheet-ctrl,var(--ha-ctrl)); }
+#haPage #hcSheet [data-hc=close] svg { width:25px; height:25px; }
+#haPage #hcContent { display:grid; gap:12px; align-content:start; padding:20px 24px 24px; overflow:auto; overscroll-behavior:contain; min-height:0; scroll-padding-block:22px; }
+#haPage #hcContent>*,#haPage #hcContent .hf-controls { min-width:0; }
+#haPage #hcSheet button:focus-visible { outline:3px solid var(--ha-accent); outline-offset:3px; }
+#haPage :is(.hc-note,.hc-kind-note,.hc-now) { margin:0; font-size:20px; line-height:1.4; color:var(--ha-sub); text-align:center; overflow-wrap:anywhere; }
+#haPage .hc-now { font-size:23px; font-weight:700; color:var(--ha-text); margin-bottom:12px; }
+
+/* The dial between its two keys. */
+#haPage .hc-panel { display:grid; gap:16px; min-width:0; --num:52px; --word:32px; --cap:20px; --tap:64px; }
+#haPage .hc-round { display:flex; align-items:center; justify-content:center; gap:34px; }
+#haPage .hc-round>button { width:76px; height:76px; border-radius:50%; background:var(--ha-sheet-ctrl,var(--ha-ctrl)); }
+#haPage .hc-round>button svg { width:36px; height:36px; }
+#haPage .hc-dial { position:relative; flex:none; width:236px; height:207px; color:var(--hc-blue); }
+#haPage .hc-panel[data-hvac=heat] .hc-dial { color:var(--hc-gold); }
+#haPage .hc-panel:is([data-hvac=off],[data-hvac=fan_only]) .hc-dial { color:var(--ha-sub); opacity:.65; }
+#haPage .hc-dial svg { width:100%; height:100%; }
+#haPage .hc-dial path { stroke-width:9px; stroke:currentColor; stroke-linecap:round; fill:none; }
+#haPage .hc-dial .hc-track { stroke:var(--ha-sheet-ctrl,var(--ha-ctrl)); }
+#haPage .hc-dial span { position:absolute; inset:22px 0 0; display:grid; place-content:center; gap:3px; text-align:center; color:var(--ha-sub); font-size:18px; }
+#haPage .hc-dial b { font-size:50px; line-height:1.15; color:var(--ha-text); font-variant-numeric:tabular-nums; }
+#haPage .hc-dial i { font-style:normal; font-size:26px; font-weight:400; color:var(--ha-sub); }
+#haPage #hcSheet .hc-modes button { flex:1; min-width:0; min-height:64px; border-radius:18px; background:var(--ha-sheet-ctrl,var(--ha-ctrl)); padding:0 8px; white-space:nowrap; }
+#haPage #hcSheet .hc-symbols button { flex-direction:column; gap:2px; height:76px; font-size:19px; line-height:1.3; }
+#haPage #hcSheet .hc-symbols svg { width:29px; height:29px; }
+#haPage #hcSheet .hc-modes button[aria-pressed=true] { background:var(--press); color:var(--on-press); }
+#haPage #hcSheet .hc-panel>:is(.hc-step,.hc-cover) { width:min(100%,430px); margin-inline:auto; padding-block:6px; }
+#haPage #hcSheet .hc-cover { width:auto; }
+#haPage #hcSheet .hc-window { width:128px; height:94px; }
+#haPage #hcSheet .hc-step>button { background:var(--ha-sheet-ctrl,var(--ha-ctrl)); }
+
+/* One line per function: name, value, and a curve where there is a history. */
+#haPage .hc-field { display:flex; align-items:center; gap:14px; width:100%; min-height:66px; padding:8px 20px; border-radius:20px; background:var(--ha-sheet-card,var(--ha-card)); border:1px solid var(--ha-sheet-line,var(--ha-line)); text-align:left; }
+#haPage .hc-field>span { flex:1; min-width:0; font-size:21px; line-height:1.35; font-weight:400; overflow-wrap:anywhere; }
+#haPage .hc-field small { display:block; font-size:18px; color:var(--ha-sub); }
+#haPage .hc-field>strong { font-size:23px; line-height:1.35; max-width:60%; text-align:right; overflow-wrap:anywhere; font-variant-numeric:tabular-nums; }
+#haPage .hc-history svg { width:25px; height:25px; color:var(--hc-blue); }
+#haPage .hc-field>button:not(.ha-toggle) { min-width:110px; height:52px; border-radius:18px; background:var(--ha-sheet-ctrl,var(--ha-ctrl)); }
+#haPage .hc-keys { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px; }
+#haPage .hc-keys button { width:100%; min-height:66px; border-radius:18px; background:var(--ha-sheet-ctrl,var(--ha-ctrl)); padding:10px 14px; font-size:22px; line-height:1.3; overflow-wrap:anywhere; }
+#haPage .hc-keys:has(>:nth-child(5)) { grid-template-columns:repeat(3,minmax(0,1fr)); }
+
+/* Everything behind the group key. */
+#haPage .hc-group-label { font-size:19px; line-height:1.3; margin:8px 0 0; color:var(--ha-sub); font-weight:400; }
+#haPage .hc-group-label:first-child { margin-top:0; }
+#haPage .hc-choices { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:10px; }
+#haPage .hc-choices button { min-width:0; min-height:64px; border-radius:18px; background:var(--ha-sheet-ctrl,var(--ha-ctrl)); padding:8px 16px; gap:11px; justify-content:flex-start; text-align:left; font-size:20px; line-height:1.25; }
+#haPage .hc-choices button>svg { width:25px; height:25px; color:var(--hc-blue); }
+#haPage .hc-choices button>span { flex:1; min-width:0; }
+#haPage .hc-choices small { font-size:17px; font-weight:400; color:var(--ha-sub); }
+#haPage .hc-choices span small { display:block; }
+#haPage .hc-choices button[aria-pressed=true] { background:var(--ha-accent); color:var(--ha-sheet-bg,var(--ha-bg)); }
+#haPage .hc-choices button[aria-pressed=true] :is(svg,small) { color:inherit; }
+@media (max-width:680px) {
+  #haPage #hcSheet header { padding:14px 16px; gap:10px; }
+  #haPage #hcContent { padding:14px; }
+  #haPage .hc-round { gap:14px; }
+  #haPage .hc-round>button { width:62px; height:62px; }
+  #haPage .hc-choices { grid-template-columns:repeat(2,minmax(0,1fr)); }
+}

@@ -660,8 +660,9 @@ def parse_batch(src, payload, assets):
         for a in assets:
             try:
                 v = rows[a.ths]
+                more = figures(open=v.get('open_price'), amount=v.get('turnover'))
                 results[a.code] = snapshot(a, src, [v[k] for k in ('last_price', 'prev_price', 'high_price', 'low_price')],
-                                           int(block['timestamp']) // 1000, kind='快照')
+                                           int(block['timestamp']) // 1000, kind='快照', more=more)
             except _BAD:
                 continue
         return results
@@ -866,7 +867,13 @@ def sources(a, pref, chart=False):
             return ['sina'] if chart else ['sina', 'east']
         ordered = ['sina'] if chart else ['sina', 'qq']
     elif a.stock:
-        ordered = ['qq', 'sina'] if not chart or a.group in ('A 股','美股') else ['qq']
+        if not chart and a.group == '港股':
+            # Tencent's free HK quotes lag by 15 minutes; Eastmoney (/webguest/) and Sina rt_hk are real-time.
+            ordered = ['east', 'sina', 'qq']
+        elif not chart:
+            ordered = ['qq', 'east', 'sina'] if a.secids else ['qq', 'sina']
+        else:
+            ordered = ['qq', 'sina'] if a.group in ('A 股', '美股') else ['qq']
         if a.code in ('usIXIC', 'usINX', 'usDJI') and 'sina' in ordered:
             # The Sina symbols without a dot belong to indices, not equities.
             ordered.remove('sina')
@@ -883,7 +890,8 @@ def sources(a, pref, chart=False):
         ordered = ['east', 'sina', 'sge' if a.code == 'AU9999' else 'qq']
     if LACKS.get(a.code) in ordered:
         ordered.remove(LACKS[a.code])
-    if a.group in WORLD and chart and a.yahoo:
+    if chart and a.yahoo and 'yahoo' not in ordered:
+        # Prefer Yahoo (works reliably via local proxy) ahead of push2his.eastmoney.com when falling back on charts.
         ordered.append('yahoo')
     if a.secids and 'east' not in ordered:
         ordered.append('east')
@@ -1672,7 +1680,7 @@ class Board:
             else:
                 left.append((a, sources(a, 'auto')))
         # A symbol its usual source does not know does not exist. Only one that is silent altogether has a stand-in.
-        for i in (0, 1):
+        for i in (0, 1, 2):
             jobs = {a.code: (names[0], asyncio.ensure_future(self.ask(names[i], a))) for a, names in left
                     if a.code not in out and names[0] not in alive and len(names) > i}
             if not jobs:
@@ -1766,7 +1774,7 @@ class Board:
                     good = result == '已连接' and took <= PATIENCE.get(src, 1.0)
                     if not good or scope != QUOTE_HOST.get(src) or src not in BATCHED:   # else bulk() reads it first
                         self.judge_host(scope, started, good)
-                    if scope != SEARCH_HOST:
+                    if scope != SEARCH_HOST and (src not in BATCHED or scope == QUOTE_HOST.get(src) or good or src not in self.diagnostics):
                         self.diagnostics[src] = dict(status=result or '响应太慢', ms=round(took*1000), at=int(time.time()))
 
     async def race(self, names, host, ask, judge):
@@ -1817,7 +1825,7 @@ class Board:
             secids = [s for a in assets for s in a.secids]
             if not secids:
                 return {}
-            url = ('https://push2.eastmoney.com/api/qt/ulist.np/get?fltt=2&invt=2&fields=f2,f6,f8,f9,f10,f12,f13,f14,'
+            url = ('https://push2.eastmoney.com/webguest/api/qt/ulist.np/get?fltt=2&invt=2&fields=f2,f6,f8,f9,f10,f12,f13,f14,'
                    'f15,f16,f17,f18,f20,f23,f124&secids=' + ','.join(secids))
         else:
             kind = 'a-share-index' if group == '点' else 'a-share'
@@ -1975,6 +1983,11 @@ class Board:
     async def quote(self, a):
         """The newest price of one instrument, or None when no source has one."""
         names = sources(a, self.cfg['source'])
+        if (self.cfg['source'] == 'auto' and self.cfg['key'] and a.group == 'A 股'
+                and a.tag == 'A 股' and 'ths' not in names):
+            # Configured THS API acts as an emergency live fallback for A-shares without spending quota normally.
+            idx = names.index('yahoo') if 'yahoo' in names else len(names)
+            names.insert(idx, 'ths')
         late = [s for s in names if self.behind.get((a.code, s), 0) > time.monotonic()]
         seen, answer, old = [], None, self.quotes.get(a.code)
 
@@ -2190,6 +2203,10 @@ class Board:
         for code in self.cfg['watch']:
             for src in sources(asset(code), self.cfg['source']):
                 first.setdefault(src, asset(code))
+        if self.cfg['key'] and 'ths' not in first:
+            a_share = next((asset(c) for c in self.cfg['watch']
+                            if asset(c).group == 'A 股' and asset(c).tag == 'A 股'), None) or asset('sh000001')
+            first['ths'] = a_share
         await asyncio.gather(*(self.ask(src, a) for src, a in first.items()), return_exceptions=True)
         self.expiry.clear()
         await self.refresh(patience=6.0)
@@ -2228,9 +2245,6 @@ class Board:
             cached = True
             best = None
             candidates = sources(a, self.cfg['source'], True)
-            if intra == '5d' and a.code in ('XAU', 'XAG'):
-                # Same hourly bars, a fifteenth of the size.
-                candidates.sort(key=lambda s: s != 'east' if self.cfg['source'] != 'sina' else s != 'sina')
             if a.group == '美股':
                 if intra is not True and 'sina' in candidates:
                     candidates.remove('sina')
@@ -2317,9 +2331,6 @@ class Board:
             until, rows, src, cached, adjusted = self.series.get(k, (0, None, '', True, False))
             if time.monotonic() >= until:
                 candidates = sources(a, self.cfg['source'], True)
-                if a.code in ('XAU', 'XAG') and self.cfg['source'] != 'sina':
-                    # Sina answers with twenty years of days at once.
-                    candidates.sort(key=lambda s: s != 'east')
                 old, cached = rows, True
 
                 def judge(candidate, fresh):
@@ -2458,7 +2469,7 @@ class Board:
             _, kept, _ = self.parts.get('sectors', (0, None, False))
             if kept and kept['source'] == 'qq' and time.time() - kept['at'] < 600:
                 raise
-        raw = await self.fetch('east', 'https://push2.eastmoney.com/api/qt/clist/get?pn=1&pz=40&po=1&np=1&fltt=2&invt=2'
+        raw = await self.fetch('east', 'https://push2.eastmoney.com/webguest/api/qt/clist/get?pn=1&pz=40&po=1&np=1&fltt=2&invt=2'
                                        '&fid=f3&fs=m:90+s:2&fields=f3,f14,f25,f62,f104,f105,f106,f109,f110,f128,f136')
         return self.sector_rows('east', [dict(
             name=str(r['f14'])[:8], pct=_fnum(r['f3']), up=int(r['f104']), total=int(r['f104'])+int(r['f105'])+int(r['f106']),

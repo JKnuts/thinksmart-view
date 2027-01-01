@@ -30,6 +30,12 @@ import types
 import unittest
 from unittest import mock
 
+try:
+    from .test_music_page import music_page
+except ImportError:      # run as a single file, or loaded by the path from another test
+    sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+    from test_music_page import music_page
+
 sys.dont_write_bytecode = True
 
 DEV = pathlib.Path(__file__).resolve().parent.parent
@@ -53,7 +59,7 @@ def path_of(key):
 
 
 def read(key):
-    src = path_of(key).read_text('utf-8')
+    src = music_page(path_of(key)) if key == 'qq' else path_of(key).read_text('utf-8')
     lazy = {'v2js': 'settings_base.js', 'v2html': 'settings.html'}.get(key)
     return src + path_of(key).with_name(lazy).read_text('utf-8') if lazy else src
 
@@ -663,7 +669,9 @@ class Pages(unittest.TestCase):
         self.assertIn('syncSaverHold();', read('tutor'))
         q = read('qq')
         self.assertIn("{ ts: 'sub', cmd: 'saverHold', on }", q)
-        self.assertIn('holdSaverForQr();', q[q.index('async function startQr'):] if 'async function startQr' in q else q)
+        scan = q[q.index('async function accQrStart('):q.index('function accDone(')]          # r150: one code for both accounts
+        self.assertIn('srcHoldSaver(true);', scan)
+        self.assertIn('if (accQr.key) srcHoldSaver(false);', scan)
         self.assertIn("d?.ts === 'sub' && d.cmd === 'saverHold'", read('overlay'))
 
     def test_03_settings_names_and_snapshot(self):

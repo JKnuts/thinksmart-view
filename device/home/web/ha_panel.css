@@ -1,0 +1,277 @@
+/* Home Assistant launcher and shared panel geometry. */
+html[data-theme="light"] .app[data-app="home_assistant"] .ai { background: #c3eddf !important; color: #116653; }
+@media (orientation: portrait) {
+  html:not([data-home-theme="vista"]) body.dock-one #dock.dock-row.dock-10:has(.app:nth-child(12)) {
+    gap: 2px;
+  }
+  html:not([data-home-theme="vista"]) body.dock-one #dock.dock-row.dock-10:has(.app:nth-child(12)) .app {
+    padding-inline: 0;
+  }
+}
+#haPage {
+  --ha-bg: #101822; --ha-card: #1b2634; --ha-text: #f4f7fc; --ha-sub: #b3c1d0;
+  --ha-accent: #7ee1c5; --ha-tint: #173c39; --ha-line: #304050;
+  --ha-ctrl: #283746; --ha-off: #546579; --ha-gap: 16px; --ha-pad: 34px;
+  --ha-track: #16866f; --ha-tap: 58px; --ha-radius: 28px;
+  position: fixed; inset: 0; z-index: 60; isolation: isolate;
+  background: var(--ha-bg); color: var(--ha-text);
+  display: flex; flex-direction: column; gap: var(--ha-gap);
+  padding: 20px var(--ha-pad) 24px; overflow: hidden; text-align: left;
+}
+html[data-theme="light"] #haPage {
+  --ha-bg: #eff3f7; --ha-card: #fff; --ha-text: #172636; --ha-sub: #516378;
+  --ha-accent: #00765e; --ha-tint: #d8f2e9; --ha-line: #dce4ec;
+  --ha-ctrl: #e5ebf2; --ha-off: #8495a8;
+}
+#haPage[hidden], #haPage [hidden], #haGrid:empty { display: none !important; }
+#haPage button { color: inherit; font-weight: 700; font-size: 22px; flex: none; justify-content: center; gap: 9px; }
+#haPage button:active:not(:disabled) { opacity: .68; }
+#haPage button:disabled { opacity: .42; cursor: default; }
+#haPage svg:not([data-scene]) {
+  width: 29px; height: 29px; fill: none; stroke: currentColor;
+  stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; flex: none;
+}
+#haPage :where(.ha-header, #haTools, #haPages, #haSummary, #haFilters, #haTabs, #haConnection, .ha-row, button) {
+  display: flex; align-items: center;
+}
+
+/* Header: where we are, what is on, what needs a look. */
+#haPage .ha-header { gap: 16px; flex: none; }
+#haPage .ha-name { min-width: 0; }
+#haTitle { font-weight: 700; font-size: 29px; line-height: 1.25; white-space: nowrap; }
+#haConnection { gap: 8px; font-size: 17px; line-height: 1.35; color: var(--ha-sub); white-space: nowrap; }
+#haConnection::before { content: ""; width: 9px; height: 9px; border-radius: 50%; background: currentColor; }
+#haConnection.online::before { background: var(--ha-accent); }
+#haConnection.bad { color: var(--hc-red); }
+#haPage.editing #haConnection::before { display: none; }
+#haSummary { gap: 10px; margin-left: 12px; }
+#haPage #haSummary button { height: 48px; min-width: 0; padding: 0 18px; font-size: 19px; font-weight: 400; gap: 8px; }
+#haSummary b { font-variant-numeric: tabular-nums; }
+#haPage #haSummary .bad { color: var(--hc-red); border-color: color-mix(in srgb,var(--hc-red) 60%,transparent); }
+#haPage #haSummary button[aria-pressed="true"] { background: var(--ha-accent); color: var(--ha-bg); border-color: transparent; }
+#haPage #haSummary .bad[aria-pressed="true"] { background: var(--hc-red); }
+#haTools { margin-left: auto; gap: 12px; }
+#haPages { gap: 6px; color: var(--ha-sub); font-size: 20px; font-variant-numeric: tabular-nums; }
+#haPages span { min-width: 50px; text-align: center; white-space: nowrap; }
+#haPage .ha-header button {
+  height: var(--ha-tap); min-width: var(--ha-tap); border-radius: 50px; background: var(--ha-card);
+  border: 1px solid var(--ha-line);
+}
+#haPage #haBack svg { width: 32px; height: 32px; }
+#haPage.editing #haBack { padding: 0 20px 0 12px; gap: 4px; }
+#haPage #haEdit, #haPage #haSave { padding: 0 24px; }
+#haPage #haEdit svg { width: 25px; }
+#haPage #haEdit span { font-size: 20px; }
+
+/* Rooms scroll, the key for everything else stays in place. */
+#haFilters { gap: 12px; flex: none; }
+#haTabs { flex: 1; min-width: 0; gap: 4px; -webkit-mask-image: linear-gradient(90deg,#000 calc(100% - 26px),transparent); mask-image: linear-gradient(90deg,#000 calc(100% - 26px),transparent); }
+#haTabs::after { content: ""; flex: none; width: 22px; height: 1px; }
+#haTabs, #haScenes { overflow: auto hidden; scrollbar-width: none; touch-action: pan-x; overscroll-behavior: contain; }
+#haTabs::-webkit-scrollbar, #haScenes::-webkit-scrollbar { display: none; }
+#haPage #haFilters button { height: 52px; padding: 0 21px; color: var(--ha-sub); border-radius: 26px; white-space: nowrap; font-size: 21px; }
+#haPage #haKinds button { background: var(--ha-card); border: 1px solid var(--ha-line); }
+#haPage #haKinds svg { width: 23px; height: 23px; }
+#haKinds span { max-width: 6em; overflow: hidden; text-overflow: ellipsis; }
+#haPage #haFilters button[aria-pressed="true"], #haPage #haSave, #haPage #haAccept {
+  background: var(--ha-accent); color: var(--ha-bg);
+}
+
+#haScenes { display: grid; grid-auto-flow: column; gap: var(--ha-gap); flex: none; scroll-snap-type: x proximity; --part: 4; grid-auto-columns: calc((100% - (var(--part) - 1) * var(--ha-gap)) / var(--part)); }
+#haScenes[data-n="2"] { --part: 2; }
+#haScenes[data-n="1"], #haScenes[data-n="3"] { --part: 3; }
+#haScenes[data-n="many"] { grid-auto-columns: 22%; }
+#haPage.only-scenes #haScenes {
+  grid-auto-flow: row; grid-template-columns: repeat(3,minmax(0,1fr)); grid-auto-rows: 130px;
+  overflow: hidden auto; touch-action: pan-y; flex: 1; align-content: start;
+}
+#haPage .ha-scene {
+  height: 74px; padding: 0 0 0 24px; border-radius: 24px;
+  font-size: 24px; position: relative; isolation: isolate; overflow: hidden;
+  justify-content: flex-start; scroll-snap-align: start;
+  color: #ffeacb; background: linear-gradient(115deg,#553623,#98623e);
+}
+#haPage.only-scenes #haScenes:not([data-n="many"]) { grid-template-columns: repeat(2,minmax(0,1fr)); grid-auto-rows: 190px; }
+#haPage.only-scenes .ha-scene { height: 100%; }
+#haPage .ha-scene span {
+  position: relative; max-width: 58%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; line-height: 1.3;
+}
+#haPage .ha-scene svg {
+  position: absolute; right: 0; bottom: 0; height: 100%; width: auto; max-width: 72%; pointer-events: none;
+  -webkit-mask-image: linear-gradient(90deg,transparent,#000 54%);
+  mask-image: linear-gradient(90deg,transparent,#000 54%);
+}
+#haPage .ha-scene[data-art="movie"] { color: #edefff; background: linear-gradient(110deg,#33385a,#585f9a); }
+#haPage .ha-scene[data-art="night"] { color: #e4f5ff; background: linear-gradient(110deg,#1c364b,#356989); }
+#haPage .ha-scene[data-art="away"] { color: #e1fff6; background: linear-gradient(110deg,#143f42,#28857d); }
+html[data-theme="light"] #haPage .ha-scene { color: #734128; background: linear-gradient(110deg,#ffe6cb,#fce3b9); }
+html[data-theme="light"] #haPage .ha-scene[data-art="movie"] { color: #414778; background: linear-gradient(110deg,#dee1ff,#a6b1e0); }
+html[data-theme="light"] #haPage .ha-scene[data-art="night"] { color: #204f60; background: linear-gradient(110deg,#cce9e8,#8abcc8); }
+html[data-theme="light"] #haPage .ha-scene[data-art="away"] { color: #154c48; background: linear-gradient(110deg,#ceefe4,#84c7b6); }
+
+#haBody { flex: 1; min-height: 0; overflow: hidden auto; overscroll-behavior: contain; scrollbar-width: thin; }
+#haGrid { display: grid; height: 100%; gap: var(--ha-gap); align-content: start; }
+#haPage .ha-unit { border-radius: var(--ha-radius); border: 1px solid var(--ha-line); min-width: 0; overflow: hidden; position: relative; }
+
+/* Choosing the favourites. */
+#haPage.editing #haGrid { height: auto; grid-template-columns: repeat(2,minmax(0,1fr)); }
+#haPage .ha-row {
+  gap: 12px; padding: 12px 18px; border-radius: 23px; min-height: 88px;
+  background: var(--ha-card); border: 1px solid var(--ha-line);
+}
+#haPage .ha-row b { width: 30px; color: var(--ha-accent); font-size: 23px; text-align: center; }
+#haPage .ha-row strong { flex: 1; font-size: 24px; overflow-wrap: anywhere; min-width: 0; }
+#haPage .ha-row strong small { display: block; color: var(--ha-sub); font-size: 18px; font-weight: 400; margin-top: 2px; }
+#haPage .ha-row button { background: var(--ha-ctrl); width: 60px; height: 60px; border-radius: 50%; }
+#haPage .ha-row [data-order=remove] { color: var(--bad); }
+#haEmpty { padding: 11vh 0; text-align: center; color: var(--ha-sub); font-size: 24px; }
+
+#haNotice {
+  position: absolute; top: 24px; left: 50%; transform: translateX(-50%); z-index: 6;
+  pointer-events: none; background: var(--ha-text); color: var(--ha-bg); border-radius: 28px;
+  padding: 14px 26px; font-size: 22px; max-width: 84%; text-align: center; overflow-wrap: anywhere;
+}
+#haConfirm { position: absolute; inset: 0; background: #040b1aa6; z-index: 5; display: grid; place-items: center; }
+#haConfirm > div {
+  width: min(90%,600px); padding: 34px; background: var(--ha-sheet-bg,var(--ha-bg)); color: var(--ha-text);
+  border: 1px solid var(--ha-sheet-line,var(--ha-line));
+  display: grid; grid-template-columns: 1fr 1fr; border-radius: 32px; gap: 14px 18px; text-align: center;
+}
+#haConfirm h2 { grid-column: span 2; font-size: 30px; line-height: 1.35; overflow-wrap: anywhere; }
+#haConfirm p { grid-column: span 2; color: var(--ha-sub); font-size: 21px; line-height: 1.4; margin: 0; padding-bottom: 14px; }
+#haPage #haConfirm button { height: 66px; background: var(--ha-sheet-ctrl,var(--ha-ctrl)); border-radius: 33px; }
+#haPage #haConfirm #haAccept { background: var(--ha-accent); }
+
+@media (orientation: portrait) {
+  #haPage { --ha-pad: 26px; padding-block: 28px; }
+  #haPage .ha-header { gap: 12px; }
+  #haSummary { margin-left: 4px; gap: 8px; }
+  #haPage #haSummary button { padding: 0 15px; font-size: 18px; gap: 6px; }
+  #haTools { gap: 8px; }
+  #haPage #haEdit { padding: 0; }
+  #haPage #haEdit span { position: absolute; clip-path: inset(50%); }
+  #haPage #haFilters button { padding: 0 17px; }
+  #haScenes[data-n="1"] { --part: 2; }
+  #haPage .ha-scene { height: 96px; padding: 14px 0 0 18px; align-items: flex-start; font-size: 23px; }
+  #haPage .ha-scene span { max-width: 84%; }
+  #haPage .ha-scene svg { max-width: none; mask-image: radial-gradient(ellipse 60% 78% at 16% 14%,transparent 66%,#000), linear-gradient(90deg,transparent,#000 24%); -webkit-mask-composite: source-in; mask-composite: intersect; }
+  #haPage.only-scenes #haScenes, #haPage.only-scenes #haScenes:not([data-n="many"]) { grid-template-columns: repeat(2,minmax(0,1fr)); grid-auto-rows: 170px; }
+  #haPage.editing #haGrid { grid-template-columns: minmax(0,1fr); }
+}
+@media (max-width: 1090px) and (orientation: landscape), (max-height: 700px) and (orientation: landscape), (max-width: 700px) {
+  #haPage { --ha-gap: 10px; --ha-pad: 18px; --ha-tap: 48px; padding-block: 12px; }
+  #haPage .ha-header { gap: 10px; }
+  #haTitle { font-size: 24px; }
+  #haConnection { font-size: 15px; }
+  #haPage #haSummary button { height: 42px; padding: 0 12px; font-size: 17px; }
+  #haPage #haFilters button { height: 46px; padding: 0 14px; font-size: 19px; }
+  #haPage .ha-scene { height: 58px; font-size: 21px; padding: 0 0 0 16px; align-items: center; }
+  #haPage .ha-row button { width: 50px; height: 50px; }
+  #haPages span { min-width: 42px; }
+}
+
+/* Use the active desktop's palette. #haPage always paints an opaque base. */
+html[data-home-theme="classic"] #haPage {
+  --ha-bg: var(--bg); --ha-card: var(--card); --ha-ctrl: var(--ctl);
+  --ha-text: var(--t1); --ha-sub: var(--t2); --ha-line: var(--line);
+  --ha-accent: var(--mu-ink); --ha-tint: var(--mu-soft);
+}
+
+/* Vista uses the same pre-rendered coastal backdrop as its timer page. */
+html[data-home-theme="vista"] #haPage {
+  --ha-bg: var(--vs-onk); --ha-text: var(--t1); --ha-sub: var(--t2);
+  --ha-accent: var(--vs-on); --ha-line: var(--line); --ha-tint: var(--ctl);
+  --ha-card: rgba(13,21,38,.52); --ha-ctrl: var(--ctl);
+  --ha-sheet-bg: #11192b; --ha-sheet-card: #1b2740; --ha-sheet-line: #ffffff26; --ha-sheet-ctrl: #ffffff1a;
+  background: linear-gradient(#08132345, #08132361), var(--pg-time) center / cover, var(--bg);
+}
+html[data-home-theme="vista"][data-theme="light"] #haPage {
+  --ha-card: rgba(255,255,255,.69);
+  --ha-sheet-bg: #f6f9fc; --ha-sheet-card: #ffffff; --ha-sheet-line: #d4e0ec; --ha-sheet-ctrl: #e6eef7;
+  background: linear-gradient(#f7faff45, #f7faff87), var(--pg-time) center / cover, var(--bg);
+}
+html[data-home-theme="vista"] #haPage .ha-unit,
+html[data-home-theme="vista"] #haPage :is(.ha-header button, #haKinds button) {
+  box-shadow: var(--vs-edge);
+  border-color: transparent;
+}
+html[data-home-theme="vista"] #haPage #haConnection.online::before { background: var(--ok); }
+html[data-home-theme="vista"] #haPage :is(.hc-big:not(.hc-word)>b, .hc-metric:not(.hc-word) b) { font-family: "TS Vista", "TS Dot", "Noto Sans CJK SC", sans-serif; font-weight: 400; }
+html[data-home-theme="vista"] #haPage #haTitle,
+html[data-home-theme="vista"] #haPage #haFilters button:not([aria-pressed="true"]),
+html[data-home-theme="vista"] #haPage #haConnection,
+html[data-home-theme="vista"] #haPage #haPages { text-shadow: var(--vs-hs); }
+
+/* Gallery's warm dusk and pale morning hills. No extra photo or moving layer. */
+html[data-home-theme="gallery"] #haPage {
+  --ha-bg: #311f32; --ha-card: #261d30d9; --ha-text: #fffbf6; --ha-sub: #ede2ea;
+  --ha-line: #ffe9dc30; --ha-ctrl: #ffdfce1c; --ha-accent: #ffd2a2; --ha-tint: #533b3a;
+  --ha-ridge: #38293f; --ha-far: #66445b;
+  --ha-light: #efa67c; --ha-sky: linear-gradient(#231d38, #875770 46%, #c18071 68%, #322740);
+  background: var(--ha-sky) var(--ha-bg);
+}
+html[data-home-theme="gallery"][data-theme="light"] #haPage {
+  --ha-bg: #fffcf6; --ha-card: #fffdf6df; --ha-text: #172e41; --ha-sub: #485969;
+  --ha-line: #fffefaab; --ha-ctrl: #3150771c; --ha-accent: #195f74; --ha-tint: #d8edf3;
+  --ha-sheet-bg: #fffcf6; --ha-sheet-card: #f3ede4; --ha-sheet-line: #d8cec2; --ha-sheet-ctrl: #e6dfd5;
+  --ha-ridge: #84afbc; --ha-far: #b0d2d9;
+  --ha-light: #fff4c8; --ha-sky: linear-gradient(#cee6fc, #ffe7c2 62%, #b4d4e0);
+}
+html[data-home-theme="gallery"] #haPage::before {
+  content: ""; position: absolute; inset: 0; z-index: -1; pointer-events: none;
+  background:
+    radial-gradient(ellipse 91% 53% at 9% 116%, var(--ha-ridge) 99%, transparent 100%),
+    radial-gradient(ellipse 98% 56% at 104% 108%, var(--ha-far) 99%, transparent 100%),
+    radial-gradient(circle at 73% 44%, var(--ha-light) 0 6%, transparent 6.2%),
+    radial-gradient(ellipse at 73% 43%, var(--ha-light), transparent 46%);
+}
+html[data-home-theme="gallery"] #haPage .ha-unit { border-color: var(--ha-line); border-radius: 22px; }
+html[data-home-theme="gallery"][data-theme="light"] #haPage .hc-metric+.hc-metric { border-left-color: #172e4124; }
+
+/* Buddy's warm, round face is a static mark here. The desktop animation can sleep. */
+html[data-home-theme="buddy"] #haPage {
+  --ha-bg: #050505; --ha-card: #1b1b1e; --ha-text: #fffaf2; --ha-sub: #cac6bf;
+  --ha-ctrl: #2f2e31; --ha-line: #373639; --ha-accent: #fff6e5; --ha-tint: #3c3832;
+  --ha-face: #f5f0e9; --ha-off: #565359;
+}
+html[data-home-theme="buddy"][data-theme="light"] #haPage {
+  --ha-bg: #f7f3ec; --ha-card: #fff; --ha-text: #191819; --ha-sub: #625d59;
+  --ha-ctrl: #ede8e0; --ha-line: #e7dfd4; --ha-accent: #292428; --ha-tint: #efe9df;
+  --ha-off: #968f89;
+}
+html[data-home-theme="buddy"] #haPage .ha-unit { border-radius: 38px; border-color: var(--ha-line); }
+html[data-home-theme="buddy"] #haTitle::after {
+  content: ""; display: inline-block; margin-left: 14px; vertical-align: -2px;
+  width: 34px; height: 34px; border-radius: 50%; box-shadow: 0 0 0 1px #87736f36;
+  background:
+    radial-gradient(ellipse 2px 3px at 34% 44%, #221d21 84%, transparent),
+    radial-gradient(ellipse 2px 3px at 66% 44%, #221d21 84%, transparent),
+    radial-gradient(ellipse 4px 3px at 50% 62%, #3b2934 84%, transparent),
+    radial-gradient(ellipse 6px 4px at 23% 59%, #f6afb7, transparent),
+    radial-gradient(ellipse 6px 4px at 77% 59%, #f6afb7, transparent), var(--ha-face);
+}
+
+/* Match Spectrum's existing panels, including its five-band mark. */
+html[data-home-theme="spectrum"] #haPage {
+  --ha-bg: var(--sp-contrast); --ha-card: var(--sp-glass);
+  --ha-line: var(--line); --ha-ctrl: var(--ctl);
+  --ha-sheet-card: #ffffff14; --ha-sheet-line: var(--line2);
+  --ha-text: var(--t1); --ha-sub: var(--t2); --ha-tint: var(--mu-soft);
+  --ha-accent: var(--sp-accent);
+  background-color: var(--bg); background: var(--sp-back);
+}
+html[data-home-theme="spectrum"][data-theme="light"] #haPage {
+  --ha-sheet-bg: #ffffff; --ha-sheet-card: #f2f4fc; --ha-sheet-line: #d4dcf0; --ha-sheet-ctrl: #e6ebf8;
+}
+html[data-home-theme="spectrum"] #haPage .ha-unit { border-color: var(--line2); }
+html[data-home-theme="spectrum"] #haPage .ha-toggle[aria-checked=true] i { background: #5972e7; }
+html[data-home-theme="spectrum"] #haTitle::after {
+  content: ""; display: inline-block; width: 38px; height: 34px; margin-left: 14px;
+  vertical-align: -3px; background: var(--sp-ribbon);
+  clip-path: polygon(0 35%, 12% 35%, 12% 65%, 0 65%, 0 35%, 22% 35%, 22% 13%, 34% 13%, 34% 85%, 22% 85%, 22% 35%, 44% 35%, 44% 0, 56% 0, 56% 100%, 44% 100%, 44% 35%, 66% 35%, 66% 20%, 78% 20%, 78% 82%, 66% 82%, 66% 35%, 88% 35%, 88% 29%, 100% 29%, 100% 67%, 88% 67%, 88% 35%);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  #haPage.show { animation: ha-in .15s ease-out; }
+  @keyframes ha-in { from { opacity: .6; transform: translateY(10px); } }
+}

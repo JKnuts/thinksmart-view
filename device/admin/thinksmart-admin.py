@@ -1,19 +1,6 @@
 #!/opt/thinksmart-addons/venv/bin/python
-"""联想 View 管理后台 — thinksmart-admin（2026-11-20，Mac 上的 Claude）。
-
-一个页面管全部：可视对讲、留言板、倒数日、学习陪伴、拍照讲题这几页本来就由 thinksmart-intercom 提供，
-后台页面把它们嵌进来。本服务只补上它们原来没有的两样：
-  * 本地歌曲：列出本机（/home/ubuntu/Music 和小智的音乐文件夹）和 U 盘里的歌；上传、下载、试听、改名、
-    移动、删除（7 天内可在「最近删除」里恢复）；在家里大屏上播放。
-  * Clash（mihomo）：模式、节点选择和测速、连接、规则集；完整面板 MetaCubeXD 也从这里打开。
-    mihomo 的密钥只在本服务里，由本服务代为加到请求上，浏览器拿不到。
-
-只监听 127.0.0.1:8097，入口是 thinksmart-intercom 的 /admin/ 转发（和对讲页同一个网址）。访问控制规则：
-和远程可视一样只有两种进法——连上指定的 VPS 节点（https://203.0.113.10:18443/admin/，VPS 只对节点开放），
-或者家里局域网（http://<设备局域网 IP>:18091/admin/）；intercom 只放行隧道和私网来源，本服务再按 X-TS-Peer 核一遍。
-密码可选：默认不设（和远程可视一样）；用 /usr/local/sbin/thinksmart-set-admin-password 设了以后才要登录，
-只存 scrypt 哈希（输入不回显，不进日志）；输入空行就取消密码。
-"""
+"""联想 View 管理后台 — thinksmart-admin (127.0.0.1:8097，经 thinksmart-intercom /admin/ 转发)。
+完整分区索引见 docs/CODE_MAP.md。"""
 from __future__ import annotations
 import argparse
 import asyncio
@@ -113,6 +100,11 @@ try:
     import thinksmart_muse_storage as _ts_muse_storage
 except ImportError:
     _ts_muse_storage = None
+import importlib as _imp
+def _opt_mod(name: str):
+    try: return _imp.import_module(name)
+    except Exception: return None
+_ts_ha, _ts_ne = _opt_mod('thinksmart_ha'), _opt_mod('thinksmart_netease')
 
 logging.basicConfig(level=logging.INFO, format='%(levelname)s admin: %(message)s')
 log = logging.getLogger('admin')
@@ -4021,7 +4013,7 @@ class Admin:
         if _ts_themes is None:
             raise ApiError('主题商店模块未安装', 500)
         hcfg = read_json(HOME_STATE / 'config.json', {})
-        pflags = _ts_plugins.effective_flags() if _ts_plugins is not None else {}
+        pflags = _ts_themes.dock_flags(_ts_plugins, HOME_STATE)
         res = _ts_themes.build_admin_themes_response(hcfg, pflags)
         raw = _COMPACT_JSON_ENC(res).encode('utf-8')
         return web.Response(status=200, body=raw, content_type='application/json', charset='utf-8', headers=NO_STORE)
@@ -4043,7 +4035,7 @@ class Admin:
         updated, err, msg = await loop.run_in_executor(None, _save_theme)
         if err or updated is None:
             raise ApiError(err or '主题设置无效', 400)
-        pflags = _ts_plugins.effective_flags() if _ts_plugins is not None else {}
+        pflags = _ts_themes.dock_flags(_ts_plugins, HOME_STATE)
         res = _ts_themes.build_admin_themes_response(updated, pflags)
         res['message'] = msg
         raw = _COMPACT_JSON_ENC(res).encode('utf-8')
@@ -11027,7 +11019,7 @@ _SANITIZE_KEYS = frozenset({
     'api_key', 'access_token', 'refresh_token', 'secret_key', 'personal_access_token', 'token',
     'password_hash', 'auth_key', 'authorization', 'auth_header_value', 'qweather_key', 'jwt', 'secret',
     'metaso_key', 'amap_key', 'app_id', 'appid', 'api_secret',
-    'cookie', 'cookies', 'cookies_str', 'uin', 'user_profile', 'userid', 'nickname', 'avatarurl',
+    'cookie', 'cookies', 'cookies_str', 'uin', 'user_profile', 'userid', 'user_id', 'nickname', 'avatarurl', 'avatar', 'vip_type',
     'musickey', 'pskey', 'p_skey', 'qm_keyst',
     'psrf_qqrefresh_token', 'psrf_qqopenid', 'x-api-key',
     'mobile_entry_url', 'vps_url', 'wan_url', 'nezha_host', 'kuma', 'monitor_source',
@@ -11213,12 +11205,18 @@ def _backup_specs() -> list[dict]:
          'src': HOME_STATE / 'market.json', 'target': HOME_STATE / 'market.json', 'mode': 0o600, 'kind': 'json_sanitized', 'scopes': ('sanitized',)},
         {'arc': 'home/market.json', 'module': 'home', 'label': '金融行情自选与设置',
          'src': HOME_STATE / 'market.json', 'target': HOME_STATE / 'market.json', 'mode': 0o600, 'kind': 'json_raw', 'scopes': ('full',)},
+        {'arc': 'home/ha.json', 'module': 'home', 'label': 'Home Assistant 智能家居配置',
+         'src': HOME_STATE / 'ha.json', 'target': HOME_STATE / 'ha.json', 'mode': 0o600, 'kind': 'json_sanitized', 'scopes': ('sanitized',)},
+        {'arc': 'home/ha.json', 'module': 'home', 'label': 'Home Assistant 智能家居配置',
+         'src': HOME_STATE / 'ha.json', 'target': HOME_STATE / 'ha.json', 'mode': 0o600, 'kind': 'json_raw', 'scopes': ('full',)},
         {'arc': 'qqmusic/config.json', 'module': 'qqmusic', 'label': 'QQ 音乐偏好',
          'src': QQ_CFG_DIR / 'config.json', 'target': QQ_CFG_DIR / 'config.json', 'mode': 0o600, 'kind': 'json_sanitized', 'scopes': ('sanitized',)},
         {'arc': 'qqmusic/config.json', 'module': 'qqmusic', 'label': 'QQ 音乐偏好',
          'src': QQ_CFG_DIR / 'config.json', 'target': QQ_CFG_DIR / 'config.json', 'mode': 0o600, 'kind': 'json_raw', 'scopes': ('full',)},
         {'arc': 'qqmusic/sleep.json', 'module': 'qqmusic', 'label': '助眠与叫醒配置',
          'src': QQ_CFG_DIR / 'sleep.json', 'target': QQ_CFG_DIR / 'sleep.json', 'mode': 0o600, 'kind': 'json_raw', 'scopes': ('sanitized', 'full')},
+        {'arc': 'qqmusic/netease.json', 'module': 'qqmusic', 'label': '网易云音乐账号与偏好', 'src': QQ_CFG_DIR / 'netease.json', 'target': QQ_CFG_DIR / 'netease.json', 'mode': 0o600, 'kind': 'json_sanitized', 'scopes': ('sanitized',)},
+        {'arc': 'qqmusic/netease.json', 'module': 'qqmusic', 'label': '网易云音乐账号与偏好', 'src': QQ_CFG_DIR / 'netease.json', 'target': QQ_CFG_DIR / 'netease.json', 'mode': 0o600, 'kind': 'json_raw', 'scopes': ('full',)},
         {'arc': 'study/config.json', 'module': 'study', 'label': '学习陪伴参数',
          'src': STUDY_STATE / 'config.json', 'target': STUDY_STATE / 'config.json', 'mode': 0o600, 'kind': 'json_sanitized', 'scopes': ('sanitized',)},
         {'arc': 'study/config.json', 'module': 'study', 'label': '学习陪伴参数',
@@ -11373,7 +11371,7 @@ def _read_spec_export_bytes(spec: dict) -> bytes | None:
         data = read_json(p, None)
         if data is None:
             return None
-        clean = _sanitize_obj(data)
+        clean = _ts_ha.sanitize_for_backup(data) if (spec.get('arc') == 'home/ha.json' and _ts_ha is not None and isinstance(data, dict)) else _sanitize_obj(data)
         if spec.get('arc') == 'home/market.json' and isinstance(clean, dict):
             clean = dict(clean)
             clean.pop('key', None)
@@ -11671,7 +11669,7 @@ def restore_backup_archive(raw_bytes: bytes, preserve_secrets: bool = True, lock
                 raise ApiError(f'JSON 内容损坏：{arc}', 400)
             if arc in ('client/muse_policy.json', 'client/muse_ops.json') and not isinstance(parsed, dict):
                 raise ApiError(f'JSON 顶层格式无效（需为对象）：{arc}', 400)
-            if arc in ('home/market.json', 'home/config.json', 'home/qweather_jwt.json', 'home/kid_schedules.json', 'home/worldclock.json', 'home/tide.json', 'monitor/config.json', 'monitor/display.json', 'monitor/traffic_ledger.json', 'study/config.json', 'qqmusic/sleep.json', 'qqmusic/config.json', 'client/config.json', 'client/remote-mic.json') and not isinstance(parsed, dict):
+            if arc in ('home/market.json', 'home/ha.json', 'home/config.json', 'home/qweather_jwt.json', 'home/kid_schedules.json', 'home/worldclock.json', 'home/tide.json', 'monitor/config.json', 'monitor/display.json', 'monitor/traffic_ledger.json', 'study/config.json', 'qqmusic/sleep.json', 'qqmusic/config.json', 'qqmusic/netease.json', 'client/config.json', 'client/remote-mic.json') and not isinstance(parsed, dict):
                 raise ApiError(f'JSON 顶层格式无效（需为对象）：{arc}', 400)
             if arc in ('home/messages.json', 'home/message_family.json', 'home/quick_replies.json', 'home/vocab_book.json') and not isinstance(parsed, list):
                 raise ApiError(f'JSON 顶层格式无效（需为列表）：{arc}', 400)
@@ -11702,21 +11700,18 @@ def restore_backup_archive(raw_bytes: bytes, preserve_secrets: bool = True, lock
                                     if p_key[0] != 'smb':
                                         p_sub['enabled'] = False
                     elif arc == 'home/photos_immich.json':
-                        # The key was given out by the server it was entered for: never send it to another address.
                         if str(parsed.get('server') or '').rstrip('/').lower() != str(old_obj.get('server') or '').rstrip('/').lower():
                             parsed['api_key'] = ''
+                    elif arc == 'home/ha.json' and _ts_ha is not None:
+                        parsed = _ts_ha.restore_backup_config(parsed, old_obj, preserve_secrets=True, api_error_cls=ApiError)
+                    elif arc == 'qqmusic/netease.json' and _ts_ne is not None:
+                        parsed = _ts_ne.restore_backup_state(parsed, old_obj, preserve_secrets=True, api_error_cls=ApiError)
                     elif arc == 'home/market.json':
-                        old_key = str(old_obj.get('key') or '').strip()
-                        if old_key and not str(parsed.get('key') or '').strip():
+                        if (old_key := str(old_obj.get('key') or '').strip()) and not str(parsed.get('key') or '').strip():
                             parsed['key'] = old_key
                     elif arc == 'client/muse_ops.json':
-                        old_rules = {
-                            str(r.get('id') or ''): r
-                            for r in (old_obj.get('lan_rules') or [])
-                            if isinstance(r, dict) and r.get('id')
-                        }
-                        raw_lan = (raw_parsed_copy or {}).get('lan_rules')
-                        raw_lan = raw_lan if isinstance(raw_lan, list) else []
+                        old_rules = {str(r.get('id') or ''): r for r in (old_obj.get('lan_rules') or []) if isinstance(r, dict) and r.get('id')}
+                        raw_lan = (raw_parsed_copy or {}).get('lan_rules'); raw_lan = raw_lan if isinstance(raw_lan, list) else []
                         parsed_lan = parsed.get('lan_rules')
                         if isinstance(parsed_lan, list):
                             for idx, p_rule in enumerate(parsed_lan):
@@ -11739,6 +11734,10 @@ def restore_backup_archive(raw_bytes: bytes, preserve_secrets: bool = True, lock
                                     if not has_explicit_raw_aval:
                                         p_rule['auth_header_value'] = ''
                     json_dirty = True
+            if arc == 'home/ha.json' and isinstance(parsed, dict) and _ts_ha is not None:
+                _ts_ha.restore_backup_config(parsed, None, preserve_secrets=False, api_error_cls=ApiError); json_dirty = True
+            if arc == 'qqmusic/netease.json' and isinstance(parsed, dict) and _ts_ne is not None:
+                parsed = _ts_ne.restore_backup_state(parsed, None, preserve_secrets=False, api_error_cls=ApiError); json_dirty = True
             if arc == 'home/market.json' and isinstance(parsed, dict):
                 if parsed.get('source') == 'ths' and not str(parsed.get('key') or '').strip():
                     parsed['source'] = 'auto'
@@ -12287,12 +12286,9 @@ async def _backup_import_ep(self, request):
                         await swr.read()
                 if isinstance(qslp.get('sleep_volume'), (int, float)) and not isinstance(qslp.get('sleep_volume'), bool):
                     sv_i = max(5, min(60, int(qslp['sleep_volume'])))
-                    async with self.sess.post(
-                        QQ_API + '/api/music/sleep_session',
-                        json={'action': 'default_volume', 'volume': sv_i},
-                        timeout=aiohttp.ClientTimeout(total=2.0),
-                    ) as svr:
+                    async with self.sess.post(QQ_API + '/api/music/sleep_session', json={'action': 'default_volume', 'volume': sv_i}, timeout=aiohttp.ClientTimeout(total=2.0)) as svr:
                         await svr.read()
+            if _ts_ne is not None: await _ts_ne.notify_restored_settings(self.sess, QQ_API, QQ_CFG_DIR)
     restart_needed = bool(set(res.get('modules') or ()) & {'home', 'client', 'monitor', 'tutor', 'hub', 'study', 'qqmusic'})
     log.info('backup restored: mode=%s count=%d modules=%s', res['mode'], res['restored_count'], ','.join(res['modules']))
     note = f"恢复了 {res['restored_count']} 项，原来的设置也留了一份"
@@ -13638,19 +13634,13 @@ def make_app(admin: Admin) -> web.Application:
     r.add_post('/admin/api/muse/ops/lan/toggle', admin.muse_ops_lan_toggle)
     r.add_post('/admin/api/muse/ops/lan/test', admin.muse_ops_lan_test)
     r.add_post('/admin/api/muse/ops/audit/clear', admin.muse_ops_audit_clear)
-    r.add_post('/admin/api/settings/apis', admin.save_settings_apis)
-    r.add_post('/admin/api/settings/study', admin.save_settings_study)
-    r.add_post('/admin/api/settings/extra', admin.save_settings_extra)
-    r.add_post('/admin/api/settings/failover', admin.save_settings_failover)
-    r.add_get('/admin/api/timezones', admin.get_timezones)
-    r.add_get('/admin/api/screen-log', admin.get_screen_log)
-    r.add_post('/admin/api/settings/device', admin.save_settings_device)
-    r.add_post('/admin/api/settings/test', admin.test_settings)
-    r.add_get('/admin/api/backup/info', admin.backup_info_ep)
-    r.add_get('/admin/api/backup/export', admin.backup_export_ep)
-    r.add_post('/admin/api/backup/import', admin.backup_import_ep)
-    r.add_get('/admin/api/chat/history', admin.get_chat_history)
-    r.add_post('/admin/api/chat/clear', admin.clear_chat_history)
+    # Compact optional module imports above; keep net file size shrink-only.
+    r.add_get('/admin/api/backup/info', admin.backup_info_ep); r.add_get('/admin/api/backup/export', admin.backup_export_ep); r.add_post('/admin/api/backup/import', admin.backup_import_ep)
+    r.add_get('/admin/api/chat/history', admin.get_chat_history); r.add_post('/admin/api/chat/clear', admin.clear_chat_history)
+    r.add_get('/admin/api/timezones', admin.get_timezones); r.add_get('/admin/api/screen-log', admin.get_screen_log)
+    r.add_post('/admin/api/settings/device', admin.save_settings_device); r.add_post('/admin/api/settings/test', admin.test_settings)
+    r.add_post('/admin/api/settings/apis', admin.save_settings_apis); r.add_post('/admin/api/settings/study', admin.save_settings_study)
+    r.add_post('/admin/api/settings/extra', admin.save_settings_extra); r.add_post('/admin/api/settings/failover', admin.save_settings_failover)
     r.add_get('/admin/api/clash', admin.clash)
     r.add_route('*', '/admin/api/clash/{tail:.*}', admin.clash)
     async def _clash_ui_slash(_request):
@@ -13658,6 +13648,10 @@ def make_app(admin: Admin) -> web.Application:
 
     r.add_get('/admin/clash-ui', _clash_ui_slash)
     r.add_get('/admin/clash-ui/{path:.*}', admin.clash_ui)
+    if _ts_ha is not None:
+        _ts_ha.register_admin_routes(app, admin, home_api=HOME_API, no_store=NO_STORE, json_body_fn=json_body, api_error_cls=ApiError)
+    if _ts_ne is not None:
+        _ts_ne.register_admin_routes(app, admin, qqmusic_api=QQ_API, no_store=NO_STORE, json_body_fn=json_body, api_error_cls=ApiError)
 
     async def _startup(app_):
         is_real_cs = isinstance(aiohttp.ClientSession, type) and getattr(aiohttp.ClientSession, '__module__', '').startswith('aiohttp')

@@ -720,7 +720,7 @@ body.enter .dock > * { animation-delay: .06s; }
 #wIcon .fg, #wpIcon .fg { animation: floatX 7s steps(14) infinite alternate; }
 #wIcon .fg:nth-child(even), #wpIcon .fg:nth-child(even) { animation-direction: alternate-reverse; }
 
-/* ===== 天气详情 full page (#wpage) ===== */
+/* 天气详情 full page (#wpage) */
 .wpage { position: fixed; inset: 0; z-index: 58; background: var(--bg); padding: 14px 18px 16px; display: flex; flex-direction: column; gap: 12px; opacity: 0; visibility: hidden; pointer-events: none; contain: strict; transition: opacity .14s ease, visibility 0s linear .14s; }
 .wpage:focus, .wpage:focus-visible { outline: none; }
 .wpage.show { opacity: 1; visibility: visible; pointer-events: auto; transition: opacity .16s ease, visibility 0s linear 0s; }
@@ -1463,8 +1463,7 @@ html[data-theme="light"] .qk.on svg, html[data-theme="light"] .qk.on small { col
 .msg-single.long { max-height: 62px; }
 .side .msg-single + .s-btns { margin-top: auto; }
 
-/* ===== 2026-11-20 Claude 竖版：机器竖起来时外层把主页转成 800×1280，这里按竖屏重新排（横屏样式不变）=====
-   主页从上到下：时间天气 → 正在发生的事 | 日历 → 音乐 → 六个应用 + 三个开关（离手最近）。只用 400/700 字重和整数 px。 */
+/* 竖屏由 8090 旋转成 800×1280。WebKitGTK 仍按横屏滑动，超过 10px 后手动处理惯性，避免误拦轻触。 */
 @media (orientation: portrait) {
   .wrap { padding: 16px 16px 14px; gap: 12px; grid-template-columns: minmax(0, 1fr) 424px; grid-template-rows: 404px 400px 220px minmax(0, 1fr); }
   .top, .mid { display: contents; }
@@ -1716,7 +1715,7 @@ html[data-theme="light"] .qk.on svg, html[data-theme="light"] .qk.on small { col
   .cde-subbtn { margin-top: 0; }
   .cde-grid-pane { height: 252px; }
   .cde-foot { flex-wrap: wrap; height: auto; row-gap: 12px; }
-  /* 2026-11-24 Claude：日期说明（含农历）放不下时，按钮换到第二行靠右，不再截成「农…」 */
+  /* 11-24 日期说明（含农历）放不下时，按钮换到第二行靠右，不再截成「农…」 */
   .cde-prev { flex-wrap: wrap; height: auto; min-height: 52px; padding-top: 6px; padding-bottom: 6px; row-gap: 6px; }
   .cde-prev-l { flex: 0 1 auto; max-width: 100%; }
   .cde-prev-r { margin-left: auto; }
@@ -1893,7 +1892,7 @@ html[data-theme="light"] .app #ab-messages:not(.amber) { color: var(--ms-ink); }
 .un-t { min-width: 0; display: block; }
 .un-t b { display: block; font-size: 19px; line-height: 26px; font-weight: 700; color: var(--t1); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .un-t small { display: block; font-size: 15px; line-height: 21px; font-weight: 400; color: var(--t2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-/* ===== 2026-11-29 Claude：字体、按钮和用法复查 ===== */
+/* 11-29 字体、按钮和用法复查 */
 .wp-hwind { white-space: normal; text-align: center; font-size: 15px; line-height: 17px; max-width: 72px; }
 .wp-pol small { font-size: 15px; }
 .tr-mini { display: inline-flex; align-items: center; gap: 6px; }
@@ -2162,19 +2161,18 @@ html[data-theme="light"] .s-med-bar.pend em { color: #faf8f4; }
 }
 </style>
 <link rel="stylesheet" href="/study_tools.css">
+<link rel="stylesheet" href="/ha_panel.css">
+<link rel="stylesheet" href="/ha_faces.css">
+<link rel="stylesheet" href="/ha_cards.css">
+<link rel="stylesheet" href="/ha_features.css">
 <style id="claude-r24">
-/* ===== 2026-12-04 Claude r24：间隔号「·」用窄字形 =====
-   设备上的 Noto Sans CJK 把「·」排成一个汉字宽（15px），再加两边空格，「A · B」比设计稿宽一倍，
-   好几处说明文字因此被省略号截断。只把「·」这一个字符换成 Noto Sans 的窄点（unicode-range），
-   别的字一个不变；电脑上没有这个字体时这条规则自动跳过，显示不变。 */
+/* Narrow U+00B7 */
 @font-face { font-family: "TS Dot"; src: local("Noto Sans"), local("NotoSans-Regular"); unicode-range: U+00B7; }
 body { font-family: "TS Dot", "Noto Sans CJK SC", "Noto Sans SC", "PingFang SC", -apple-system, "Microsoft YaHei", sans-serif; }
-/* 2026-12-04 Claude r24：「闹钟 / 留言板」页签原来 20px，比同样位置的「专注计时 / 睡眠」「科学计算 / 英语词典 / 汇率换算」小一号；
-   改成一样大：横版 24px，竖版 22px（和 .tp-md 相同），图标跟着放大。 */
 .mp-tab { font-size: 24px; line-height: 30px; }
 .mp-tab svg { width: 22px; height: 22px; }
 @media (orientation: portrait) {
-  .mp-tab { font-size: 22px; padding: 0 13px; }   /* r108：三个角标都是两位数时，时钟被挤到第二行 */
+  .mp-tab { font-size: 22px; padding: 0 13px; }
 }
 </style>
 <style id="claude-r26">
@@ -3405,7 +3403,7 @@ function tickClock() {
   }
 }
 
-/* ---------- calendar: swipe carousel [prev | current | next] ---------- */
+/* calendar: swipe carousel [prev | current | next] */
 // The track follows the finger 1:1; on release it glides to the neighbour month (distance or
 // flick speed decides), otherwise springs back. Neighbour months are prefetched, so the next
 // month is already drawn while it slides in. Only a CSS transform moves (composited layer).
@@ -4036,7 +4034,7 @@ function airAdviceText(air) {   // 2026-11-18 Claude: effect + advice, each sent
   return out.join('');
 }
 function openWeatherPage(dayIdx = 0, city = '') {
-  closeMarket();
+  closeMarket(); closeHaView();
   if (!pluginOn('weather')) return toast('天气插件已关闭');
   if ($('modal').classList.contains('show')) closeModal();
   if (tlOpen()) closeToolPage();
@@ -4478,7 +4476,8 @@ let pluginFlags = {};
 let lastPluginSig = '';
 let homeThemeState = { active: 'classic', dock_order: [], dock_hidden: [] };
 let lastHomeThemeSig = '';
-const DEFAULT_OFF_PLUGINS = new Set(['muse', 'tide', 'market']);
+function closeHaView(){ window.__tsHaPanel?.close(); }
+const DEFAULT_OFF_PLUGINS = new Set(['muse', 'tide', 'market', 'home_assistant']);
 const pluginOn = pid => (pid in pluginFlags) ? pluginFlags[pid] !== false : !DEFAULT_OFF_PLUGINS.has(pid);
 const enabledToolTabs = () => ['calc', 'dict', 'sched', 'fx', 'worldclock', 'tide'].filter(t => pluginOn(t === 'sched' ? 'schedule' : t));
 function scrollToolTabIntoView(btn, smooth = true) {
@@ -4522,11 +4521,12 @@ function renderDock() {
   if (!apps.length) apps = [{ id: 'xiaozhi', title: '小智', icon: 'xiaozhi', color: '#7c8cff', action: { type: 'xiaozhi' } }];
   const isQuick = a => (a.group ? a.group === 'quick' : QUICK_IDS.includes(a.id));
   const main = [], quick = [];
-  const userHidden = new Set(Array.isArray(homeThemeState.dock_hidden) ? homeThemeState.dock_hidden : []);
+  const userHidden = new Set(homeThemeState.dock_hidden || []);
   let keep = null;
   apps.forEach((a, i) => {
     if (homeThemeState.active === 'spectrum' && a.id === 'music' && !pluginOn('qqmusic')) return;
     if (a.id === 'market' && !pluginOn('market')) return;
+    if (a.id === 'home_assistant' && !window.__tsHaPanel?.available()) return;
     if (a.id === 'server' && !pluginOn('monitor')) return;
     if (a.id === 'tutor' && !pluginOn('tutor')) return;
     if (a.id === 'muse' && !pluginOn('muse')) return;
@@ -4538,7 +4538,6 @@ function renderDock() {
     if (userHidden.has(a.id)) { if (a.id === 'settings') keep = [a, i]; return; }
     (isQuick(a) ? quick : main).push([a, i]);
   });
-  // 2026-12-17 Claude r86：主题商店里关掉的按钮不显示、不占位置；万一剩下的全被插件关掉了，留下「设置」，大屏上还进得去
   if (!main.length && !quick.length && keep) main.push(keep);
   const ord = Array.isArray(homeThemeState.dock_order) ? homeThemeState.dock_order : [];
   if (ord.length && main.length > 1) {
@@ -4554,21 +4553,17 @@ function renderDock() {
   $('dock').classList.toggle('dock-5x1', main.length === 5 && quick.length === 1);
   $('dock').classList.toggle('dock-6x1', main.length === 6 && quick.length === 1);
   const oneRow = !quick.length && main.length >= 1;
-  const dock8 = !quick.length && main.length === 8;
-  const dock9 = !quick.length && main.length === 9;
   const dock10 = !quick.length && main.length >= 10;
   $('dock').classList.toggle('dock-row', oneRow);
-  $('dock').classList.toggle('dock-8', dock8);
-  $('dock').classList.toggle('dock-9', dock9);
+  $('dock').classList.toggle('dock-8', oneRow && main.length === 8);
+  $('dock').classList.toggle('dock-9', oneRow && main.length === 9);
   $('dock').classList.toggle('dock-10', dock10);
   document.body.classList.toggle('dock-one', oneRow);
   const markup = main.map(([a, i]) => `<button class="app" data-i="${i}" data-app="${esc(a.id)}" style="--ac:${tileColor(a)}"><span class="ai" style="background:${tileColor(a)}">${svg(a.icon)}</span><span class="an">${esc(dockTileTitle(a))}</span><span class="ab" id="ab-${esc(a.id)}"></span></button>`).join('')
     + (main.length && quick.length ? '<i class="dock-sep" aria-hidden="true"></i>' : '')
     + quick.map(([a, i]) => `<button class="qk" data-i="${i}" data-app="${esc(a.id)}">${svg(a.icon)}<b>${esc(dockTileTitle(a))}</b><small id="qs-${esc(a.id)}">${esc(a.sub || QUICK_SUB[a.id] || '')}</small></button>`).join('');
-  // Keep scroll position, live badges and pointer targets across equivalent state polls.
-  if (dockSource === apps && dockMarkup === markup) return;
-  dockSource = apps;
-  dockMarkup = markup;
+  if (dockSource === apps && dockMarkup === markup) return; // Keep focus and badges across polls.
+  dockSource = apps; dockMarkup = markup;
   $('dock').innerHTML = markup;
   dockTiles.clear();
   $('dock').querySelectorAll('[data-app]').forEach(b => {
@@ -4580,10 +4575,9 @@ function renderDock() {
     b.onclick = () => runApp(appCfg);
   });
   applySrvBadge();
+  if (!dockTiles.has('home_assistant')) window.__tsHaPanel?.close();
 }
-// A part owns every listener on shared elements, and every node it adds.
-// Removing a script alone cannot stop its timers or detach its callbacks.
-function homePart() {
+function homePart() { // Own the theme's listeners, nodes and timers.
   const undo = [];
   let disposed = false;
   function cleanup(fn) { undo.push(fn); }
@@ -4718,7 +4712,7 @@ function applyHomeTheme(t) {
   const id = typeof t.active === 'string' ? t.active.trim() : '';
   const active = ['buddy', 'gallery', 'vista', 'spectrum'].includes(id) ? id : 'classic';
   const dockOrder = Array.isArray(t.dock_order) ? t.dock_order.filter(x => typeof x === 'string' && x) : [];
-  const dockHidden = Array.isArray(t.dock_hidden) ? t.dock_hidden.filter(x => typeof x === 'string' && x) : [];   // r86：主题商店里关掉的底栏按钮
+  const dockHidden = Array.isArray(t.dock_hidden) ? t.dock_hidden.filter(x => typeof x === 'string' && x) : [];
   const sig = active + '|' + dockOrder.join(',') + '|' + dockHidden.join(',');
   if (sig === lastHomeThemeSig && !(themeRetryAt && Date.now() >= themeRetryAt)) return;
   const changed = lastHomeThemeSig.split('|', 1)[0] !== active;
@@ -4739,6 +4733,8 @@ function applyPluginUi(p) {
   if (sig === lastPluginSig) return;
   lastPluginSig = sig;
   pluginFlags = { ...p };
+  window.__tsPluginFlags = pluginFlags;
+  window.dispatchEvent(new CustomEvent('ts:plugins', { detail: pluginFlags }));
   if (!pluginOn('market')) closeMarket();
   if (!pluginOn('weather') && wpOpen()) closeWeatherPage();
   if (!pluginOn('monitor')) { srvBadgeState = { text: '', amber: false, bad: false }; applySrvBadge(); }
@@ -4856,7 +4852,7 @@ function setToolTab(tab, fromTab = false) {
   }
 }
 function openToolPage(tab = 'calc') {
-  closeMarket();
+  closeMarket(); closeHaView();
   if (!enabledToolTabs().length) return toast('学习工具箱插件已关闭');
   if ($('modal').classList.contains('show')) closeModal();
   if (wpOpen()) closeWeatherPage();
@@ -4900,7 +4896,7 @@ function closeMarket() {
 }
 function openMarket() {
   if (!pluginOn('market') || marketFrame) return;
-  if ($('modal').classList.contains('show')) closeModal();
+  if ($('modal').classList.contains('show')) closeModal(); closeHaView();
   if (wpOpen()) closeWeatherPage();
   if (cpOpen()) closeCountdownPage();
   if (tlOpen()) closeToolPage();
@@ -4929,7 +4925,7 @@ window.addEventListener('message', e => {
   if (e.data?.ts === 'touch') post({ts:'touch',on:!!e.data.on});
 });
 function runApp(a) {
-  closeMarket();
+  closeMarket(); closeHaView();
   if (wpOpen()) closeWeatherPage();
   if (cpOpen()) closeCountdownPage();
   if (tlOpen()) closeToolPage();
@@ -4945,6 +4941,7 @@ function runApp(a) {
     case 'tools': return openToolPage(lastToolTab());
     case 'muse': return openMusePage();
     case 'market': return openMarket();
+    case 'home_assistant': return window.__tsHaPanel?.open();
     case 'photos': return pluginOn('photos') ? openPhotoFrame() : toast('电子相框插件已关闭');
     case 'focus':
       if (!focusEnabled() && !sleepEnabled()) return toast('专注与睡眠插件已关闭');
@@ -5004,9 +5001,9 @@ async function poll() {
       const seq = stateSeq;
       stateRequest = new AbortController();
       const res = await apiCached('/api/home/state', () => seq === stateSeq, false, stateRequest);
-      if (res && !res.unchanged && res.data && seq === stateSeq) {
-        st = res.data; lastStateAt = monoNow(); render();
-      }
+      if (!res || seq !== stateSeq) continue;
+      window.__tsHaPanel?.sync?.(res.unchanged ? st : res.data);
+      if (!res.unchanged && res.data) { st = res.data; lastStateAt = monoNow(); render(); }
     } while (pollPending && visible && !document.hidden);
   } catch (e) {} finally {
     stateRequest = null;
@@ -5029,7 +5026,7 @@ function render() {
   } else if (cdOpenSeq !== lastLocalCdOpenSeq) {      // 主页服务重启后从头数，编号会变小，也算新的
     lastLocalCdOpenSeq = cdOpenSeq;
     if (st && st.countdowns && st.countdowns.open_fresh && !document.body.classList.contains('ringing')) {
-      openCountdownPage();
+      closeHaView(); openCountdownPage();
     }
   }
   if (lastLocalCdCloseSeq === null) {
@@ -5220,7 +5217,7 @@ function safeCover(u) {
   const s = u.trim();
   if (/[\x00-\x20\x7f\\]/.test(s)) return '';
   if (/^\/api\/music\/(?:subsonic\/cover\/[A-Za-z0-9_.:@%-]+(?:\?(?:size=\d{2,4}|source=(?:subsonic|fnmusic|smb))(?:&(?:size=\d{2,4}|source=(?:subsonic|fnmusic|smb)))?)?|local\/cover\/[0-9a-f]{16})$/i.test(s)) return 'http://127.0.0.1:8091' + s;
-  return /^(?:https?:\/\/([a-z0-9-]+\.)*(gtimg\.cn|qq\.com|qlogo\.cn|qpic\.cn)\/|data:image\/(?:png|jpeg|jpg|gif|webp|svg\+xml);base64,[A-Za-z0-9+/=]+$)/i.test(s) ? s : '';
+  return /^(?:https?:\/\/([a-z0-9-]+\.)*(gtimg\.cn|qq\.com|qlogo\.cn|qpic\.cn|music\.126\.net|126\.net)\/|data:image\/(?:png|jpeg|jpg|gif|webp|svg\+xml);base64,[A-Za-z0-9+/=]+$)/i.test(s) ? s : '';
 }
 let mSeekDrag = false, mSeekRect = null, mSeekSec = 0, mSeekRaf = 0, mSeekHoldUntil = 0, mSeekGuardUntil = 0, mSeekQueued = null, mSeekBusy = false, mSeekOffCancel = false, mFingerX = 0, mBarW = 0, lastFillTf = '', lastThumbTf = '', lastTipTf = '', cancelHomeScrub = () => {};
 function syncBarWidth() {
@@ -5339,7 +5336,7 @@ function classicMusicVisible() {
   const cl = document.documentElement.classList;
   return (homeThemeState.active === 'classic' || homeThemeState.active === 'vista' || cl.contains('gal-ui') || cl.contains('bd-ui'))
     && !$('modal').classList.contains('show') && !tpOpen() && !wpOpen() && !cpOpen() && !tlOpen() && !mpMuseOpen()
-    && !marketFrame && !(typeof pfOpen === 'function' && pfOpen());
+    && !marketFrame && !$('haPage')?.classList.contains('show') && !(typeof pfOpen === 'function' && pfOpen());
 }
 // 收起经典桌面时暂停隐藏的歌词和进度刷新，展开后立即追到当前播放位置。
 let classicMusicShown = false;
@@ -5753,7 +5750,7 @@ $('mSleep').onclick = () => { if (sleepNow()) { openTimerPage('setup', 'sleep');
 
 /* ---------- modal helpers ---------- */
 function syncOverlayOpenCls() {
-  document.body.classList.toggle('overlay-open', !!($('tpage')?.classList.contains('show') || $('cpage')?.classList.contains('show') || $('musePage')?.classList.contains('show') || $('photoFramePage')?.classList.contains('show') || $('marketPage')?.classList.contains('show') || $('modal')?.classList.contains('show')));
+  document.body.classList.toggle('overlay-open', ['tpage','cpage','musePage','photoFramePage','marketPage','modal','haPage'].some(id => $(id)?.classList.contains('show')));
 }
 let modalEpoch = 0, modalFocus = null, modalCleanT = 0, onModalCloseHook = null;
 function openModal(html, wide = false, setup = null) {
@@ -6331,7 +6328,7 @@ let tpRepT = 0, tpRepI = 0, tpRepFired = false, taDragVol = false;
 function tpOpen() { return $('tpage').classList.contains('show'); }
 function stopTpRepeat(resetFired = false) { clearTimeout(tpRepT); clearInterval(tpRepI); tpRepT = 0; tpRepI = 0; if (resetFired) tpRepFired = false; }
 function openTimerPage(view = 'setup', tab = '') {
-  closeMarket();
+  closeMarket(); closeHaView();
   if (!focusEnabled() && !sleepEnabled()) return toast('专注与睡眠插件已关闭');
   if ($('modal').classList.contains('show')) closeModal();
   if (tlOpen()) closeToolPage();
@@ -6511,7 +6508,7 @@ let focusStarting = false;
 async function startFocus() {
   if (focusStarting) return;
   invalidateStateEtag();
-  if ($('modal').classList.contains('show')) closeModal();
+  if ($('modal').classList.contains('show')) closeModal(); closeHaView();
   if (!focusEnabled()) return toast('专注计时插件已关闭');
   focusStarting = true;
   const liveAmb = st && st.music && st.music.ambient;
@@ -6554,7 +6551,7 @@ async function startFocus() {
 async function startStopwatch() {
   if (focusStarting) return;
   invalidateStateEtag();
-  if ($('modal').classList.contains('show')) closeModal();
+  if ($('modal').classList.contains('show')) closeModal(); closeHaView();
   if (!focusEnabled()) return toast('专注计时插件已关闭');
   focusStarting = true;
   const liveAmb = st && st.music && st.music.ambient;
@@ -7990,7 +7987,7 @@ const spWakeStep = dv => {
 });
 $('spTry').onclick = () => { if (sleepNow()) stopSleepSession(); else spPreview(!spPreviewNow()); };
 
-/* ---------- side card + message state declarations ---------- */
+/* side card + message state declarations */
 let sideSig = '', sideInboxSig = '', sideMsgId = null;
 let msgCache = null, msgStateKey = '', msgFetchPromise = null, lastUnreadCount = null;
 let scrRecOn = false, scrRecStart = 0, scrRecT = 0, scrRecBusy = false, scrPlayTimer = 0, scrPlayId = '';
@@ -9286,7 +9283,7 @@ function renderCheckinListHtml(data) {
 }
 
 async function openMessages(initTab) {
-  closeMarket();
+  closeMarket(); closeHaView();
   const mAvail = enabledMsgTabs();
   if (!mAvail.length) return toast('闹钟、留言与吃药提醒均已关闭');
   if (tlOpen()) closeToolPage();
@@ -10312,7 +10309,10 @@ window.addEventListener('message', e => {
   }
   if (typeof d.inboxAckFail === 'string' && scrPlayId === d.inboxAckFail) clearScrPlayUi();
   if (d.stopClip) { stopActiveScrClip(); if (abortScrRec) abortScrRec(); if (typeof window.stopStudyAudio === 'function') window.stopStudyAudio(); }
-  if (marketFrame && (d.goHome || d.openAlarms || d.openMessages || d.openCheckins || d.openCountdown || d.openTimer || d.openCalculator || d.openTools || d.openSleep || d.openMuse || d.openPhotos || d.openWeather || d.photoCmd)) closeMarket();
+  if (d.goHome || d.openAlarms || d.openMessages || d.openCheckins || d.openCountdown || d.openTimer || d.openCalculator || d.openTools || d.openSleep || d.openMuse || d.openPhotos || d.openWeather || d.openMarket || d.photoCmd) {
+    if (marketFrame) closeMarket();
+    closeHaView();
+  }
   if (d.goHome) {
     if (typeof tsSpectrumGoHome === 'function') tsSpectrumGoHome();
     if (typeof tsVistaGoHome === 'function') tsVistaGoHome();
@@ -10533,7 +10533,7 @@ $('cpCleanBtn').onclick = async () => {
 };
 
 function openCountdownPage(selectId = null, prefillDate = '') {
-  closeMarket();
+  closeMarket(); closeHaView();
   if (!pluginOn('countdown')) return toast('倒数日插件已关闭');
   if ($('modal').classList.contains('show')) closeModal();
   if (tlOpen()) closeToolPage();
@@ -12199,7 +12199,7 @@ async function stopMusePtt(silent = false) {
 }
 
 function openMusePage() {
-  closeMarket();
+  closeMarket(); closeHaView();
   if (!pluginOn('muse')) return toast('Muse 云电脑插件已关闭');
   if ($('modal').classList.contains('show')) closeModal();
   if (tlOpen()) closeToolPage();
@@ -12770,7 +12770,7 @@ function handlePhotoStateSync(p) {
   const rev = Number(p.rev) || 0, seq = Number(p.cmd_seq) || 0;
   if (pfCmdSeq === null) pfCmdSeq = seq;
   else if (seq > pfCmdSeq) {
-    if (p.cmd_fresh) pfCommand(String(p.cmd_action || ''), seq, p.cmd_album);
+    if (p.cmd_fresh) { closeHaView(); pfCommand(String(p.cmd_action || ''), seq, p.cmd_album); }
     else pfCmdSeq = seq;
   }
   photoFrame?.sync(rev);
@@ -12794,9 +12794,14 @@ post({ ready: true });
 <script src="/study_tools.js"></script>
 <script src="/muse-room.js"></script>
 <script src="/muse-family.js"></script>
+<script src="/ha_recipes.js" defer></script>
+<script src="/ha_model.js" defer></script>
+<script src="/ha_features.js" defer></script>
+<script src="/ha_faces.js" defer></script>
+<script src="/ha_cards.js" defer></script>
+<script src="/ha_panel.js" defer></script>
 <script>
-/* ===== 2026-11-20 Claude 竖版：机器竖起来时，外层（8090）把整个页面框转 90° 成 800×1280 竖屏。
-   页面里的坐标、点按都正常，只有浏览器自带的手指滑动还按横屏方向走，所以竖屏时由这里自己滑（带惯性）。
+/* ===== 竖版：外层（8090）旋转 90° 后点按正常，原生滑动仍按横屏，故自行处理惯性滚动。
    只拦超过 10px 的拖动：轻点时手指的小抖动不拦，否则 WebKitGTK 会把这一下当成拖动，点不出按钮。 ===== */
 (() => {
   if (window.__tsPortraitShim) return;

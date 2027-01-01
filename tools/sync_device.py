@@ -77,7 +77,7 @@ def collect_module_files(selected_modules=None, hardware_model: str = "cd-18781y
         "thinksmart_subsonic.py", "thinksmart_fnmusic.py", "thinksmart_smb_music.py",
         "thinksmart_muse_family.py", "thinksmart_muse_library.py", "thinksmart_muse_rooms.py", "thinksmart_muse_inbox.py", "thinksmart_pdf_vendor.zip",
         "thinksmart_smb_vendor.zip", "thinksmart_wakeword.py", "thinksmart_wakeword_pinyin.txt",
-        "thinksmart_study_local.py", "thinksmart_chat.py", "thinksmart_kuma.py", "thinksmart_market.py",
+        "thinksmart_study_local.py", "thinksmart_chat.py", "thinksmart_kuma.py", "thinksmart_market.py", "thinksmart_ha.py", "thinksmart_ha_catalog.py", "thinksmart_ha_features.py", "thinksmart_ha_sync.py", "thinksmart_ha_web.py", "thinksmart_netease.py", "thinksmart_music_ui.py",
     })
 
     def _is_junk(p: Path) -> bool:
@@ -159,6 +159,7 @@ def collect_module_files(selected_modules=None, hardware_model: str = "cd-18781y
     # 3. home
     add_file("home", DEV_DIR / "home/thinksmart-home.py", "/usr/local/bin/thinksmart-home.py", "root", 0o755)
     add_tree("home", DEV_DIR / "home/web", "/usr/local/share/thinksmart-home", "root", skip_prefixes=("muse-room.js",))
+    add_file("home", DEV_DIR / "home/web/ha_model.js", "/usr/local/share/thinksmart-home/ha_model.js", "root", 0o644, required_by=("admin",))
     add_file("home", DEV_DIR / "home/web/muse-room.js", "/usr/local/share/thinksmart-home/muse-room.js", "root", 0o644, required_by=("admin",))
 
     # 4. qqmusic
@@ -212,13 +213,20 @@ def collect_module_files(selected_modules=None, hardware_model: str = "cd-18781y
         consumers = ("admin", "hub", "study", "tutor") if p.name == "thinksmart_chat.py" else ()
         if p.name == "thinksmart_market.py":
             consumers = ("home",)
+        if p.name in ("thinksmart_ha.py", "thinksmart_ha_catalog.py", "thinksmart_ha_features.py", "thinksmart_ha_sync.py", "thinksmart_ha_web.py"):
+            consumers = ("home", "admin")
+        if p.name == "thinksmart_netease.py":
+            consumers = ("qqmusic", "admin")
+        if p.name == "thinksmart_music_ui.py":
+            consumers = ("qqmusic",)
         if p.name == "thinksmart_kuma.py":
             consumers = ("admin", "monitor")
         if p.name == "thinksmart_muse_rooms.py":
             consumers = ("home", "client", "hub", "admin")
         add_file("system", p, f"/usr/local/bin/{p.name}", "root", mode, required_by=consumers)
     for p in sorted((DEV_DIR / "system/sbin").glob("*")):
-        add_file("system", p, f"/usr/local/sbin/{p.name}", "root", 0o755)
+        sbin_consumers = ("configs",) if p.name == "thinksmart-wifi-watchdog" else ()
+        add_file("system", p, f"/usr/local/sbin/{p.name}", "root", 0o755, required_by=sbin_consumers)
     for vpkg in ("lunar_python", "smbprotocol", "smbclient", "spnego"):
         if (DEV_DIR / "vendor" / vpkg).is_dir():
             add_tree("system", DEV_DIR / "vendor" / vpkg, f"/opt/thinksmart-addons/vendor/{vpkg}", "root")
@@ -363,7 +371,7 @@ if av_policy is not None and os.path.isfile('/etc/thinksmart-display/preserve-av
 
 def cmd_diff(host: str, key: str, items: list[dict], prune_mods=None, port: int = 0) -> tuple[list[dict], list[dict]]:
     if prune_mods is None:
-        prune_mods = {'client', 'hub', 'monitor'}
+        prune_mods = {'client', 'hub', 'monitor', 'configs'}
     req_map = {it["remote_path"]: it["sha256"] for it in items}
     client_keep = [it["remote_path"] for it in items if it["remote_path"].startswith("/opt/thinksmart/client/1.0.0-self/")]
     hub_keep = [it["remote_path"] for it in items if it["remote_path"].startswith("/home/ubuntu/xiaozhi-hub-server/")]
@@ -375,6 +383,7 @@ def cmd_diff(host: str, key: str, items: list[dict], prune_mods=None, port: int 
         f"prune_client = {'client' in prune_mods}\n"
         f"prune_hub = {'hub' in prune_mods}\n"
         f"prune_monitor = {'monitor' in prune_mods}\n"
+        f"prune_configs = {'configs' in prune_mods}\n"
         f"client_keep = set({json.dumps(client_keep)})\n"
         f"hub_keep = set({json.dumps(hub_keep)})\n"
         f"monitor_keep = set({json.dumps(monitor_keep)})\n"
@@ -421,6 +430,10 @@ def cmd_diff(host: str, key: str, items: list[dict], prune_mods=None, port: int 
         "                fp = os.path.join(dp, fn).replace('\\\\', '/')\n"
         "                if fp not in monitor_keep and not os.path.islink(fp):\n"
         "                    stale.append({'module': 'monitor', 'remote_path': fp})\n"
+        "if prune_configs:\n"
+        "    for obs_p in ('/etc/ssh/sshd_config.d/99-thinksmart-ipqos.conf', '/etc/sysctl.d/99-thinksmart-quiet-console.conf'):\n"
+        "        if os.path.isfile(obs_p) and not os.path.islink(obs_p):\n"
+        "            stale.append({'module': 'configs', 'remote_path': obs_p})\n"
         "print(json.dumps({'hashes': res, 'local_av': sorted(local_av), 'stale': sorted(stale, key=lambda x: x['remote_path'])}))\n"
     )
     r = ssh_python(host, key, remote_sc, timeout=60, port=port, sudo=_needs_sudo(host))
@@ -1428,6 +1441,13 @@ _SHARED_LIB_MODS = {{
     '/usr/local/bin/thinksmart_display.py': {{'client', 'home', 'study', 'monitor', 'admin', 'intercom'}},
     '/usr/local/bin/thinksmart_study_local.py': {{'study'}},
     '/usr/local/bin/thinksmart_market.py': {{'home'}},
+    '/usr/local/bin/thinksmart_ha.py': {{'home', 'admin'}},
+    '/usr/local/bin/thinksmart_ha_catalog.py': {{'home', 'admin'}},
+    '/usr/local/bin/thinksmart_ha_features.py': {{'home', 'admin'}},
+    '/usr/local/bin/thinksmart_ha_sync.py': {{'home', 'admin'}},
+    '/usr/local/bin/thinksmart_ha_web.py': {{'home', 'admin'}},
+    '/usr/local/bin/thinksmart_netease.py': {{'qqmusic', 'admin'}},
+    '/usr/local/bin/thinksmart_music_ui.py': {{'qqmusic'}},
     '/usr/local/bin/thinksmart_kuma.py': {{'admin', 'monitor'}},
     '/usr/local/bin/thinksmart_chat.py': {{'admin', 'hub', 'study', 'tutor'}},
     '/usr/local/bin/thinksmart_study_worker.py': {{'study'}},
@@ -1610,6 +1630,7 @@ if MANIFEST or STALE:
         parent = os.path.dirname(rp)
         while parent not in (
             '/',
+            '/etc', '/etc/ssh', '/etc/ssh/sshd_config.d', '/etc/ssh/ssh_config.d', '/etc/sysctl.d',
             '/opt/thinksmart/client/1.0.0-self',
             '/usr/local/share/thinksmart-monitor',
             '/home/ubuntu/xiaozhi-hub-server',
@@ -1719,6 +1740,8 @@ if MANIFEST or STALE:
                 run(['systemctl', 'enable', '--now', 'thinksmart-oom-protect.service'], check=False)
             if os.path.isfile('/etc/systemd/system/thinksmart-oom-protect.timer'):
                 run(['systemctl', 'enable', '--now', 'thinksmart-oom-protect.timer'], check=False)
+            if os.path.isfile('/etc/systemd/system/thinksmart-wifi-watchdog.timer'):
+                run(['systemctl', 'enable', '--now', 'thinksmart-wifi-watchdog.timer'], check=False)
             # 10.1" SD-X501F only (hardware overlay): speaker route + TAS5805M amp guard
             if os.path.isfile('/etc/systemd/system/tas5805m-guard.timer'):
                 run(['systemctl', 'enable', '--now', 'tas5805m-guard.timer'], check=False)
@@ -1727,6 +1750,33 @@ if MANIFEST or STALE:
     if need_udev_reload:
         run(['udevadm', 'control', '--reload-rules'], check=False)
         run(['udevadm', 'trigger', '--subsystem-match=iio'], check=False)
+    _all_touched = MANIFEST + STALE
+    if any(m['remote_path'].startswith('/etc/sysctl.d/') for m in _all_touched):
+        sc_bin = next((c for c in ('/lib/systemd/systemd-sysctl', '/usr/lib/systemd/systemd-sysctl', shutil.which('systemd-sysctl') or '') if c and os.path.isfile(c)), '')
+        if sc_bin:
+            run([sc_bin], check=False)
+        else:
+            run(['sysctl', '--system'], check=False)
+    if any(m['remote_path'].startswith('/etc/NetworkManager/conf.d/') for m in _all_touched):
+        run(['nmcli', 'general', 'reload', 'conf'], check=False)
+    if any(m['remote_path'].startswith('/etc/ssh/sshd_config.d/') for m in _all_touched):
+        sshd_bin = shutil.which('sshd') or ('/usr/sbin/sshd' if os.path.exists('/usr/sbin/sshd') else '')
+        if sshd_bin:
+            os.makedirs('/run/sshd', mode=0o755, exist_ok=True)
+            r_ssh = run([sshd_bin, '-t'], check=False)
+            if r_ssh.returncode != 0:
+                for m_ssh in _all_touched:
+                    rp_ssh = m_ssh['remote_path']
+                    if not rp_ssh.startswith('/etc/ssh/sshd_config.d/'):
+                        continue
+                    bk_ssh = os.path.join(bk, 'files', rp_ssh.lstrip('/'))
+                    if os.path.isfile(bk_ssh):
+                        shutil.copy2(bk_ssh, rp_ssh)
+                    elif os.path.isfile(rp_ssh) and not os.path.islink(rp_ssh):
+                        os.unlink(rp_ssh)
+                raise RuntimeError(f'sshd -t failed (rolled back sshd_config.d): {{(r_ssh.stderr or r_ssh.stdout or r_ssh.returncode)}}'[:240])
+            if run(['systemctl', 'reload', 'ssh'], check=False).returncode != 0:
+                run(['systemctl', 'reload', 'sshd'], check=False)
 
     # Selective safe service restarts (NEVER mic / pipewire / tunnel!)
     FORBIDDEN = set({json.dumps(sorted(FORBIDDEN_RESTART_UNITS))})
@@ -1962,7 +2012,7 @@ def main():
     hw_model = detect_remote_hardware_model(args.host, args.key, port=args.port) if hw_arg == "auto" else hw_arg
     items = collect_module_files(mods, hardware_model=hw_model)
 
-    diffs, stale = cmd_diff(args.host, args.key, items, prune_mods=(mods if mods is not None else {"client", "hub", "monitor"}), port=args.port)
+    diffs, stale = cmd_diff(args.host, args.key, items, prune_mods=(mods if mods is not None else {"client", "hub", "monitor", "configs"}), port=args.port)
 
     if args.diff or not args.apply:
         print(f"Checked {len(items)} tracked files against {args.host}: {len(diffs)} modified/missing, {len(stale)} obsolete remote file(s).")
