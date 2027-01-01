@@ -1,32 +1,18 @@
 """The voice client: wake word → listen → hub replies → follow-up window → idle.
 
 States shown to the page: idle, connecting, listening, thinking, speaking.
-- Wake (voice or button): chime, connect if needed, stream the microphone ("realtime": the
-  hub cuts sentences with its VAD).
-- Once the hub has recognised what was said, the microphone stops uploading until the reply has
-  been played: talking during a reply (to someone else, "嗯", a cough) never interrupts it. Only
-  the wake word (still listened for meanwhile) or the button does: the reply stops, the hub is told
-  how much of it was heard (it keeps only that in the context), and what is said next is a new turn.
-  The same while the hub is still recognising what was said (the wake word is listened for again
-  once its VAD says the user stopped) or thinking: the question is dropped, whatever of that turn
-  still arrives (its text, its reply) is ignored, and the mic opens for a new one at once.
-- After a reply the microphone stays open for follow_up_seconds, then stops uploading.
-  The connection itself stays until the hub closes it (no speech for ~2 minutes, an exit
-  word, the end button), so waking again within that time keeps the conversation.
-- The hub keeps every model's conversation on disk (data/chat.db) and gives the next connection
-  its recent part, so the page's threads survive a closed connection and a restart: they are loaded
-  from the hub (/kiosk/chat/history) when not connected. Clearing them (settings, or saying
-  "清除聊天记录") clears the hub's copy too.
-- The screen stays on while not idle and blanks after the user's screen-off (device.Screen); the volume
-  keys and the mic-mute switch are handled here too (device.Keys).
-- Reports (long tasks finishing later) are polled from the hub: when idle the client chimes and
-  connects so the hub reads them.
-- Countdowns, alarms and reminders (alarms.py) are kept and rung here; the model only sets them
-  through device tools. A ring lights the screen, switches the speaker to the alarm volume until it
-  stops (the wake word, 停止 or 再睡 on the page; given up on after 10 minutes, a reminder (its chime and words over and over) after 3) and stops whatever
-  the conversation was doing. The volume keys then change only that ring's volume.
-- Bluetooth speaker (bt.py): a phone's music is mixed under the replies, lowered from the wake to the
-  end of the reply, muted while an alarm rings (the phone is asked to pause then and is not resumed).
+- A wake word or button interrupts playback and starts a new turn. Only the heard
+  portion is kept. Ordinary speech cannot cut off a reply. During recognition or
+  thinking, a wake discards the previous question and any late response.
+- The microphone stays open for follow_up_seconds. The session lasts until
+  the hub closes the connection, an exit word, or the end button.
+- Model history is restored from the hub (/kiosk/chat/history) on reconnect.
+  Clearing a thread clears the hub's stored copy too.
+- device.Screen and device.Keys handle display and hardware controls.
+- The client polls for reports, then chimes and connects to read them while idle.
+- Alarms and reminders interrupt the conversation, light the screen and use
+  their own volume. Stop by wake word or touch. Timeouts are 10 and 3 min.
+- Bluetooth audio ducks during a turn. An alarm mutes it and requests pause.
 """
 from __future__ import annotations
 import asyncio
@@ -51,6 +37,7 @@ import numpy as np
 
 from . import alarms, assistant, bridge, bt, config, mcp, muse_api, muse_proactive, muse_voice, wake_asr, wake_verify
 from .audio import OUT_RATE, Audio, load_wav
+from .speech_upload import UploadWindow
 from .device import Keys, PHASE_SOCKET, SCREENSAVER_STYLES, Screen, current_screen_phase, normalize_screen_off, normalize_screensaver, stored_rule
 from .hub import Hub
 from .kws import Kws, model_supports_en_phones
@@ -91,7 +78,6 @@ _CALL_FLAG_MEMO = [0.0, False]
 _BG_FLAGS_MEMO = [0.0, False, False]
 _ORIG_SOCKET = socket.socket
 _LOCAL_IP_MEMO = [0.0, None]
-_SCALE_32768 = np.float32(32768.0) if callable(getattr(np, 'float32', None)) else 32768.0
 # after echo cancellation, above this the user is probably still talking (keeps the mic open).
 # Was 0.012 (-38 dBFS): speech from across the room (~-42 dBFS in the wake word evaluation) fell
 # under it, the mic closed after 10 s while the user was mid-sentence and the hub never got the
@@ -289,6 +275,8 @@ def _blocks_after(backlog, since):
 
 def _interrupt_internal_clip(client):
     """Release the shared player once, before another source queues its audio."""
+    if getattr(client, '_internal_say_tag', '') == 'muse-reading' and getattr(client, '_muse_reader', None):
+        client._muse_reader.pause('interrupted')
     if getattr(client, '_internal_say_playing', False):
         client._internal_say_playing = False
         client._internal_say_tag = ''
@@ -347,6 +335,7 @@ class Client:
         self.state = 'idle'
         self._idle_since = -math.inf  # monotonic: when the last conversation ended (none yet)
         self.uploading = False
+        self._upload_window = UploadWindow()
         self.deadline = None          # monotonic: stop listening if nothing is said by then
         self.listen_since = 0.0       # monotonic: when this wake started listening
         self.listen_mode = None       # 'realtime' (the hub's VAD ends it) or 'manual' (push-to-talk)
@@ -750,29 +739,9 @@ class Client:
                 del backlog[:-199]   # compat if tests seed list backlog
         elif self.uploading and not getattr(self, '_verifying_wake', 0):
             self.backlog = None
-            pkts = []
-            frames = (list(backlog) + [block]) if backlog else (block,)
-            for b in frames:
-                tmp = b * _SCALE_32768
-                np.clip(tmp, -32768.0, 32767.0, out=tmp)
-                pkts.append(self.encoder.encode(tmp.astype(np.int16)))
-            if len(pkts) == 1:
-                self.loop.call_soon_threadsafe(self._queue_packet, pkts[0])
-            elif pkts:
-                self.loop.call_soon_threadsafe(self._queue_packets, pkts)
+            self._upload_window.submit(self, backlog, block)
 
     _on_block._accepts_energy_sq = True
-
-    def _queue_packet(self, packet):
-        if not self._send_q.full():
-            self._send_q.put_nowait(packet)
-
-    def _queue_packets(self, packets):
-        q = self._send_q
-        for p in packets:
-            if q.full():
-                break
-            q.put_nowait(p)
 
     async def _sender(self):
         while True:
@@ -1120,7 +1089,8 @@ class Client:
     def snapshot(self, brief=False):
         out = {'status': self.status(), 'alarms': self.alarm_view(), 'bluetooth': self.bt.view()}
         if not brief:
-            # All themes share the same prompt. No polling or settings load at startup.
+            if getattr(self, '_muse_reader', None):
+                out['muse_reading'] = self._muse_reader.view()
             out['wake_label'] = assistant.primary_wake_label(getattr(self, 'cfg', None))
             out['models'] = self.models
             out['thread'] = {'entry': self.view_entry(), 'messages': self.threads.get(self.view_entry(), [])}
@@ -1186,8 +1156,7 @@ class Client:
 
     @staticmethod
     def _append_verify_tail(audio, my_backlog, hit_meta, max_extra_s: float = 0.18, since=None):
-        """The sound of a hit with what the microphone has brought since (since: the last block before the hit,
-        when it is not the one the backlog began with)."""
+        """Append audio since the hit, bounded to max_extra_s."""
         if audio is None or my_backlog is None:
             return audio, hit_meta
         try:
@@ -1264,12 +1233,8 @@ class Client:
         av = getattr(self, 'asr_verify', None)
         return bool(av is not None and av.ready() and av.supports(label))
 
-    def _local_wake_check(self, kws_obj, audio, label, meta, later=None):
-        """r87: second look on this device -> (the wake word that was said, or ''; why). The local recogniser
-        (wake_asr) once it is loaded; before that, or if it fails, the wake word model's own check
-        (kws.Kws.verify_local_hit). later: () -> (audio, meta) with the sound that has come in since."""
+    def _local_wake_check(self, kws_obj, audio, label, meta, later=None, *, cleaned=None):
         if label not in (wake_asr.XIAOZHI_LABEL, wake_asr.MUSE_LABEL):
-            # A second hit queued while a built-in was being checked may be a custom word.
             if self.cfg.get('wake_custom_verify') is not True:
                 return label, 'other'
             av = getattr(self, 'asr_verify', None)
@@ -1291,8 +1256,9 @@ class Client:
         if self._asr_ready(label):
             av = self.asr_verify
             try:
-                word, why, text = av.look(label, audio, meta, strict=self._local_strict_level(),
-                                          words=self._words_on(), later=later)
+                sample = audio if cleaned is None else np.concatenate((cleaned, audio[len(cleaned):]))
+                word, why, text = av.look(label, sample, meta, strict=self._local_strict_level(),
+                                         words=self._words_on(), later=later)
                 self._wake_heard = wake_asr.short(text)
                 kws_obj.last_local_heard = f'"{self._wake_heard}" {av.last_ms} ms'
                 return word, why
@@ -1312,15 +1278,10 @@ class Client:
         return frozenset(assistant.label_of(w) for w in words)
 
     def _local_strict_level(self) -> int:
-        """How sure the second look has to be: 2 防误醒, 1 默认, 0 高灵敏."""
         return assistant.wake_strictness(getattr(self, 'cfg', None))
 
     async def _second_look(self, kws_obj, label, audio, hit_meta, backlog):
-        """r111: check a wake word hit on this device -> (the word that was said, or ''; why; the sound).
-
-        The spotter goes on listening meanwhile (_on_block, _wake_more). What it catches is looked at next: a call
-        right behind a false alarm, or into the talk of a television, is not lost. The question then starts behind
-        the hit that counted, so the backlog before it goes."""
+        """Buffer during verification. Retain audio following the accepted hit."""
         more = getattr(self, '_wake_more', None)
         since = None
         verified_custom = None
@@ -1329,14 +1290,26 @@ class Client:
             kws_obj.clear_refractory()
         try:
             while True:
-                await asyncio.sleep(0.05)
+                guard = None
+                reader = getattr(self, '_muse_reader', None)
+                if reader and reader.owns and audio is not None and label in assistant.LOCAL_CHECK_LABELS:
+                    extra = sum(map(len, _blocks_after(backlog or (), since)))
+                    guard = await reader.wake_guard(audio, extra, .05,
+                                                    muse_hit=hit_meta if label == wake_asr.MUSE_LABEL else None)
+                else:
+                    await asyncio.sleep(0.05)
                 if cfg_seq != getattr(self, '_wake_cfg_seq', 0):
                     return '', 'stale', audio
                 sound, meta = self._append_verify_tail(audio, backlog, hit_meta, since=since)
                 later = functools.partial(self._with_more_sound, audio, backlog, hit_meta, since, time.monotonic() + 0.6)
                 if getattr(self, 'cfg', {}).get('wake_custom_verify') and label not in assistant.LOCAL_CHECK_LABELS:
                     later = functools.partial(later, yield_to_default=True)
-                word, why = await asyncio.to_thread(self._local_wake_check, kws_obj, sound, label, meta, later)
+                check = functools.partial(self._local_wake_check, kws_obj, sound, label, meta)
+                if guard:
+                    check = functools.partial(guard, check)
+                word, why = await asyncio.to_thread(check, later)
+                if why == 'reading_echo':
+                    self._wake_heard = kws_obj.last_local_heard = ""
                 if cfg_seq != getattr(self, '_wake_cfg_seq', 0):
                     return '', 'stale', sound
                 log.info('local wake check %s -> %s (%s, heard %s)', label,
@@ -1347,8 +1320,7 @@ class Client:
                     pending = next((item for item in tuple(more) if item[0] in assistant.LOCAL_CHECK_LABELS), None)
                     if pending is not None:
                         if word:
-                            # A second spotter hit isn't a confirmed wake. If the
-                            # default is rejected, keep this call and its command.
+                            # If the default is rejected, keep this call and its command.
                             verified_custom = (word, why, sound, since, self._wake_heard)
                         while more:
                             if more[0] is pending:
@@ -1387,9 +1359,7 @@ class Client:
                 self._wake_more = None
 
     async def voice_wake(self, label, audio, *, capture=None, hit_meta=None):
-        """The wake word model fired. Local Stage-1.5 verification and optional hub verification
-        filter false positives silently before waking the screen or playing chimes; meanwhile
-        backlog keeps preserving any question spoken right after the wake word."""
+        """Check before lighting the screen or chiming. Buffer the spoken question."""
         my_backlog = self.backlog if capture is None else capture[-1]
         cfg_seq = getattr(self, '_wake_cfg_seq', 0)
         testing = time.monotonic() < getattr(self, '_wake_test_until', 0.0)
@@ -1811,11 +1781,17 @@ class Client:
         self._blank_after_reply = False
         eff_route = 'muse' if (getattr(self, '_active_route', 'default') == 'muse' and self._muse_plugin_enabled()) else 'default'
         self._active_route = eff_route
+        followup = mode == 'followup'
+        if followup:
+            mode = 'realtime'
         msg_start = {'type': 'listen', 'state': 'start', 'mode': mode, 'route': eff_route}
+        window = UploadWindow(self)
+        if followup:
+            window.follow_reply(self, msg_start, time.monotonic())
         press = getattr(getattr(self, 'remote_mic', None), 'session', None)
         if mode == 'manual' and press is not None and press.pid == self._ptt_active_press_id:
             press.prepare_input(self.hub, msg_start)
-        if not await self.hub.send(msg_start) or not self.hub.connected:
+        if not await self.hub.send(msg_start) or not self.hub.connected or not window.still_current(self):
             return False
         if self._send_q is not None:
             while not self._send_q.empty():
@@ -1823,6 +1799,7 @@ class Client:
                     self._send_q.get_nowait()
                 except asyncio.QueueEmpty:
                     break
+        self._upload_window = window
         self.uploading = True
         self.listen_mode = mode
         self.vad_ended = False
@@ -2544,13 +2521,12 @@ class Client:
         ):
             return   # woken, aborted or ended meanwhile: that already decided what comes next
         self.listen_after_reply = False
-        if not self.keys.mic_on or self.cfg['follow_up_seconds'] <= 0:
-            # switched off during the reply: nothing would be heard, don't show "listening"
-            # (or the user doesn't want it to listen on: 设置 → 小麦 → 回答完继续听 = 不听)
+        # Do not open a follow-up on a stalled speaker with unsent audio still queued.
+        if not self.keys.mic_on or self.cfg['follow_up_seconds'] <= 0 or self.audio.player.buffered() > 0.02:
             self.set_state('idle')
             return
         recognised = self.recognised
-        if not await self.start_listening('realtime'):
+        if not await self.start_listening('followup'):
             return
         if (gen is not None and gen != self._reply_gen) or getattr(self, 'ring', None) or not self.keys.mic_on:
             return
@@ -3053,8 +3029,9 @@ class Client:
             'sleep': 'sleep', '睡眠': 'sleep', '助眠': 'sleep',
             'muse': 'muse', '缪斯': 'muse', 'muse云电脑': 'muse', '缪斯云电脑': 'muse',
             'photos': 'photos', 'photo': 'photos', 'gallery': 'photos', '相框': 'photos', '电子相框': 'photos', '相册': 'photos', '家庭相册': 'photos',
-            'market': 'market', 'markets': 'market', 'stock': 'market', 'stocks': 'market', 'finance': 'market', 'quote': 'market', 'quotes': 'market',
-            '行情': 'market', '金融行情': 'market', '行情看板': 'market', '股票': 'market', '股市': 'market', '大盘': 'market', '期货': 'market', '自选股': 'market',
+            'didi': 'didi', '打车': 'didi', '滴滴打车': 'didi',
+            'market': 'market', '金融行情': 'market',
+            **dict.fromkeys('markets stock stocks finance quote quotes 行情 行情看板 股票 股市 大盘 期货 自选股'.split(), 'market'),
             'settings': 'settings', 'setting': 'settings', 'config': 'settings', '设置': 'settings', '系统设置': 'settings',
         }
         sec_shortcuts = {
@@ -3123,7 +3100,7 @@ class Client:
                     break
         clean_sec = sec if (target == 'settings' and sec in valid_secs) else ''
         clean_city = str(city or '').strip()[:24] if target == 'weather' else ''
-        clean_query = str(query or '').strip()[:48] if target in ('dictionary', 'schedule') else ''
+        clean_query = str(query or '').strip()[:80 if target == 'didi' else 48] if target in ('dictionary', 'schedule', 'didi') else ''
         if target == 'dictionary':
             if clean_query in ('生词本', '我的生词本') or (not clean_query and '生词' in raw):
                 clean_query = '__vocab__'
@@ -3142,7 +3119,7 @@ class Client:
             'calculator': '科学计算器', 'dictionary': '英语快查词典与音标', 'schedule': '双孩课程表', 'fx': '全球实时汇率换算', 'worldclock': '世界时钟', 'tide': '潮汐预报',
             'weather': '天气详情页',
             'alarms': '闹钟页面', 'messages': '家庭留言板', 'checkins': '吃药提醒', 'countdown': '倒数日页面',
-            'timer': '计时专注页面', 'sleep': '助眠睡眠页面', 'muse': 'Muse 云电脑', 'photos': '电子相框', 'market': '金融行情看板', 'settings': '系统设置页面',
+            'timer': '计时专注页面', 'sleep': '助眠睡眠页面', 'muse': 'Muse 云电脑', 'photos': '电子相框', 'market': '金融行情看板', 'didi': '滴滴打车', 'settings': '系统设置页面',
         }
         try:
             self.screen.dim(False)
@@ -3158,13 +3135,10 @@ class Client:
             self._screen_preview = False
             self.events.publish('screen', {'phase': 'awake', 'reason': 'voice'})
         payload = {'page': target, 'label': labels[target]}
-        if clean_sec:
-            payload['section'] = clean_sec
-        if clean_city:
-            payload['city'] = clean_city
-        if clean_query:
-            payload['query'] = clean_query
-        log.info('screen navigate: %s', payload)
+        for k, v in (('section', clean_sec), ('city', clean_city), ('query', clean_query)):
+            if v:
+                payload[k] = v
+        log.info('screen navigate: %s', target)
         self.events.publish('navigate', payload)
         return {
             'success': True,
@@ -3191,9 +3165,8 @@ class Client:
 
     @staticmethod
     def _effective_saver_style(style: str) -> str:
-        if style in ('muse', 'market'):
-            from . import plugins
-            return style if plugins.is_plugin_enabled(style) else 'flip'
+        if style not in SCREENSAVER_STYLES:
+            return 'flip'
         if style == 'photo':
             try:
                 from . import plugins
@@ -3208,10 +3181,6 @@ class Client:
             return await Client._save_screensaver(self, changes)
 
     async def _save_screensaver(self, changes):
-        if changes.get('style') == 'market' and Client._effective_saver_style('market') != 'market':
-            raise ValueError('请先启用金融行情插件')
-        if changes.get('style') == 'muse' and Client._effective_saver_style('muse') != 'muse':
-            raise ValueError('请先启用 Muse 插件')
         if changes.get('style') == 'photo':
             try:
                 from . import plugins
@@ -3267,10 +3236,6 @@ class Client:
         if style is not None:
             if not isinstance(style, str) or style not in SCREENSAVER_STYLES:
                 raise ValueError(f'style must be one of {SCREENSAVER_STYLES}, got {style!r}')
-            if style == 'market' and Client._effective_saver_style(style) != style:
-                raise ValueError('请先启用金融行情插件')
-            if style == 'muse' and Client._effective_saver_style(style) != style:
-                raise ValueError('请先启用 Muse 插件')
             if style == 'photo':
                 try:
                     from . import plugins
@@ -4318,13 +4283,17 @@ class Client:
             return 0
         self._internal_say_gen += 1
         self._internal_say_tags[t] = self._internal_say_gen
+        if t == 'muse-reading' and getattr(self, '_muse_reader', None):
+            self._muse_reader.pause('interrupted')
         if t == 'muse-broadcast':
             bt = getattr(self, '_broadcast_task', None)
             if bt is not None and not bt.done():
                 bt.cancel()
         return 1
 
-    def _say_internal_blocked(self, *, check_playback: bool = True) -> bool:
+    def _say_internal_blocked(self, *, check_playback: bool = True, reading: bool = False) -> bool:
+        verifying = getattr(self, '_verifying_wake', 0) > 0
+        keep = reading and verifying and getattr(self, '_silent_verifying', False)
         prev = getattr(self, 'preview', None)
         aud = getattr(self, 'audio', None)
         audio_bad = bool(getattr(self, '_audio_degraded', False))
@@ -4335,12 +4304,12 @@ class Client:
                 audio_bad = True
         return (
             audio_bad
-            or self.state != 'idle'
+            or (self.state != 'idle' and not (keep and self.state == 'connecting'))
             or self.in_turn()
             or self.uploading
             or self.awaiting_text
             or bool(getattr(self, 'ptt_held', False))
-            or getattr(self, '_verifying_wake', 0) > 0
+            or (verifying and not keep)
             or (time.monotonic() < getattr(self, '_wake_test_until', 0.0))
             or bool(self.ring)
             or bool(prev is not None and not prev.done())
@@ -4358,6 +4327,8 @@ class Client:
     async def say_internal(self, text: str, tag: str = '', from_duck: bool = False):
         tag_s = str(tag or '').strip()
         start_gen = self._internal_say_gen
+        if getattr(self, '_internal_say_tag', '') == 'muse-reading':
+            _interrupt_internal_clip(self)
         say_lock = getattr(self, '_internal_say_lock', None)
         if say_lock is None:
             say_lock = self._internal_say_lock = asyncio.Lock()
@@ -4422,6 +4393,8 @@ class Client:
         say_tags = getattr(self, '_internal_say_tags', None)
         if not isinstance(say_tags, dict):
             say_tags = {}
+        if getattr(self, '_internal_say_tag', '') == 'muse-reading':
+            _interrupt_internal_clip(self)
         say_lock = getattr(self, '_internal_say_lock', None)
         if say_lock is None:
             say_lock = self._internal_say_lock = asyncio.Lock()
@@ -4573,19 +4546,12 @@ class Client:
         # Fall back photo screensaver to flip when photos plugin is turned off (or restore when turned back on)
         if hasattr(self, 'screensaver') and hasattr(self, 'screen'):
             configured = self.screensaver.get('style', 'flip')
-            muse_off = not eff.get('muse', True)
-            want_sty = 'flip' if (configured == 'photo' and not eff.get('photos', True)) or (configured == 'muse' and muse_off) else configured
-            market_off = not eff.get('market', False)
-            if configured == 'market' and market_off:
-                want_sty = 'flip'
-            stale_market = market_off and getattr(self.screen, 'saver_preview_style', '') == 'market'
-            stale_muse = muse_off and getattr(self.screen, 'saver_preview_style', '') == 'muse'
+            want_sty = 'flip' if configured not in SCREENSAVER_STYLES or (configured == 'photo' and not eff.get('photos', True)) else configured
             stale_photo_preview = (not eff.get('photos', True)) and getattr(self.screen, 'saver_preview_style', '') == 'photo'
-            if getattr(self.screen, 'saver_style', None) != want_sty or stale_photo_preview or stale_muse or stale_market:
+            if getattr(self.screen, 'saver_style', None) != want_sty or stale_photo_preview:
                 self.screen.set_screensaver(self._saver_after_seconds(), self.screensaver, want_sty)
             current_style = getattr(self, '_preview_style', None) or configured
-            hidden = (current_style == 'muse' and muse_off) or (current_style == 'photo' and not eff.get('photos', True))
-            hidden = hidden or (current_style == 'market' and market_off)
+            hidden = current_style not in SCREENSAVER_STYLES or (current_style == 'photo' and not eff.get('photos', True))
             if hidden and getattr(self, 'screen_phase', 'awake') == 'saver':
                 self._preview_style = None
                 self.set_state(self.state)

@@ -6,7 +6,7 @@ Most features work right after the installation. This page covers the accounts y
 
 - **Getting started**: [What you need](#what-you-need) · [First visit to the web admin](#first-visit-to-the-web-admin) · [Choosing an LLM](#choosing-an-llm) · [Settings on the screen](#settings-on-the-screen)
 - **Everyday features**: [Switch the desktop theme](#switch-the-desktop-theme) · [Financial markets](#financial-markets) · [Your own wake word](#your-own-wake-word) · [Wireless mic and Xiaomi remote](#wireless-mic-and-xiaomi-remote) · [Connecting your music library](#connecting-your-music-library) · [What to say for music and stories](#what-to-say-for-music-and-stories) · [Alarms, reminders and small tools](#alarms-reminders-and-small-tools) · [Using an Immich album as a screensaver](#using-an-immich-album-as-a-screensaver) · [AI tutor and document camera](#ai-tutor-and-document-camera)
-- **Muse integration**: [Device chat](#muse-device-chat) · [Family assistant](#muse-family-assistant) · [Smart file inbox](#smart-file-inbox) · [Send cards from the Muse app](#send-cards-from-the-muse-app) · [Desktop screensaver](#muse-desktop-screensaver) · [Storage](#muse-storage) · [Upgrades and reconnection](#muse-upgrades-and-reconnection)
+- **Muse integration**: [Device chat](#muse-device-chat) · [Family assistant](#muse-family-assistant) · [Smart file inbox](#smart-file-inbox) · [Send cards from the Muse app](#send-cards-from-the-muse-app) · [Storage](#muse-storage) · [Upgrades and reconnection](#muse-upgrades-and-reconnection)
 - **Maintenance**: [Updates, backups and a new device](#updates-backups-and-a-new-device) · [Optional: Mac companion](#optional-mac-companion)
 
 ## What you need
@@ -111,12 +111,10 @@ Tap **设置** (Settings) at the bottom right of the home screen, or say "打开
   </picture>
 </p>
 
-Up to six screensaver styles are available, depending on which plugins are enabled.
+All four styles fit in one row in either orientation. With Photos disabled, the remaining three share that row. Older Muse and market screensavers fall back to the flip clock, keeping the existing switch, schedule and brightness settings.
 
 - **大时钟** (large clock) and **翻页时钟** (flip clock) default to the lowest visible brightness.
 - **电子相框** (photo frame) follows system brightness by default.
-- **[行情看板](#financial-markets)** shows your watchlist and can rotate through the charts. Each round ends with the market overview.
-- **[Muse 桌面](#muse-desktop-screensaver)** (Muse desktop): tasks and a family note
 - **纯黑** (pure black) displays a black picture with the backlight on.
 
 Go to **设置 → 显示** (Settings → Display) on the device or **设置 → 屏幕与声音** (Settings → Screen and sound) in the web admin. The screensaver and automatic screen-off each have their own switch, idle delay and optional schedule. With scheduling off, an enabled rule applies all day. Turning a rule off preserves your selections. Screensaver brightness can use the style default, follow the system or use a custom level.
@@ -138,7 +136,7 @@ The full-screen photo frame follows the automatic screen-off rule. To see what w
 
 1. In the web admin, switch on **金融行情** under **设置 → 功能开关** (Settings → Features). Its own page then appears in the menu on the left. Tap **行情** on the home screen to see the board.
 2. The watchlist holds 1 to 64 instruments. Edit it in the web admin or on the screen. Landscape uses one column and portrait uses two. Swipe vertically through the list to see more than eight. Tap **默认排序** in the corner of the list to sort by the biggest gain or the biggest loss.
-3. The board has three tabs in both orientations. Set the default period, colors, polling interval and optional rotation in the web admin. Tap **设为屏保** separately to make it the screensaver.
+3. The board has three tabs in both orientations. Set the default period, colors, polling interval and optional rotation in the web admin.
 
 - **自选** (watchlist): tap an instrument to change the main chart. Choose intraday, five days, or daily, weekly and monthly candles, with volume below. Hold a finger on the chart to read the price at that moment. The figures above include open, previous close, range, turnover, P/E, days up or down in a row, averages and the distance from the one-year high and low. Figures the source does not provide are left out. Candles of stocks are adjusted for dividends and splits. Tap the star beside the name to add the instrument to the watchlist or take it off
 - **大盘** (markets) has six pages: favorites, mainland China, Hong Kong, the US, Asia and Europe, and gold, currencies and bonds. Each lists 14 indices, companies or rates. Tap a row to see the chart. Below are breadth and turnover of the mainland market and four rankings: industries, concepts, biggest moves and most traded. Tap an industry or concept for its leading stock, or a stock for its chart
@@ -152,9 +150,9 @@ The full-screen photo frame follows the automatic screen-off rule. To see what w
 - With two screens, use **复制清单** on one and paste into the search box of the other
 - **检测全部来源** checks availability, response times and timestamps
 
-**Refresh rate.** Automatic polling during trading starts at about 3 seconds for mainland, Hong Kong and US securities and futures, 5 for crypto, 10 for Asian and European indices and spot metals, 20 for currencies and 30 for government bonds. Manual options are 3, 5, 10, 15 or 30 seconds and 1, 2 or 5 minutes. The per-market minimums still apply. Polling slows down in the screensaver and usually falls to every 5 minutes after the close. Check the quote timestamp. Faster polling cannot remove a feed delay.
+**Refresh rate.** Automatic polling during trading starts at about 3 seconds for mainland, Hong Kong and US securities and futures, 5 for crypto, 10 for Asian and European indices and spot metals, 20 for currencies and 30 for government bonds. Manual options are 3, 5, 10, 15 or 30 seconds and 1, 2 or 5 minutes. The per-market minimums still apply. Polling usually falls to every 5 minutes after the close. Check the quote timestamp. Faster polling cannot remove a feed delay.
 
-**Sources.** Automatic mode asks Tencent first for mainland, Hong Kong and US securities, Eastmoney for spot metals, Sina for other global indices, futures, currencies and bonds, and Coinbase for crypto. If Sina does not answer, quotes of Chinese futures come from Eastmoney, of overseas futures from Tencent, and currencies, the dollar index and the US bond can use Tencent or Yahoo. A few instruments, such as the Chinese bond and the FTSE A50 future, only have Sina. Quotes and charts have separate fallbacks. In the market overview, the distribution of gains and losses comes from Eastmoney, which clears it at midnight. Until the market opens, the card shows the result of the last session, and charts show the last session with its date. From 9:15 shares show the price of the opening auction, and at 9:30 everything switches to the new day. Turnover and the rankings come from Tencent, with Eastmoney as the backup for industries. If one block is unavailable, only that block says so. The screen requests data while the board or screensaver is visible or when you run a check. Text typed into the search box is sent to Tencent's stock search. Look at the timestamp and labels for delayed or cached quotes, daily bars and gaps. Coverage depends on the instrument and network.
+**Sources.** Automatic mode asks Tencent first for mainland, Hong Kong and US securities, Eastmoney for spot metals, Sina for other global indices, futures, currencies and bonds, and Coinbase for crypto. If Sina does not answer, quotes of Chinese futures come from Eastmoney, of overseas futures from Tencent, and currencies, the dollar index and the US bond can use Tencent or Yahoo. A few instruments, such as the Chinese bond and the FTSE A50 future, only have Sina. Quotes and charts have separate fallbacks. In the market overview, the distribution of gains and losses comes from Eastmoney, which clears it at midnight. Until the market opens, the card shows the result of the last session, and charts show the last session with its date. From 9:15 shares show the price of the opening auction, and at 9:30 everything switches to the new day. Turnover and the rankings come from Tencent, with Eastmoney as the backup for industries. If one block is unavailable, only that block says so. The screen requests data while the board is visible or when you run a check. Text typed into the search box is sent to Tencent's stock search. Look at the timestamp and labels for delayed or cached quotes, daily bars and gaps. Coverage depends on the instrument and network.
 
 **Switching sources.** If the preferred source stays silent for a second, fails, or its prices stand still during trading hours, the next one is asked at once. Only the instruments without valid data switch, and they are marked **备用** (fallback). A source that failed rests for 15 seconds, or up to 2 minutes if it keeps failing, and is used again once it recovers. Older quotes cannot replace newer ones. The chart and price can use different sources, and cached charts are marked **缓存**. If the previous close is missing, an earlier session will not be substituted.
 
@@ -402,21 +400,6 @@ One file up to 16 MiB per direct download. The screen needs a public HTTPS file 
 <summary>For developers</summary>
 
 Use `thinksmart.card` with `title`, `body` and `popup=true`. Optional `actions` accept one to three choices with `id`, `label` and `reply`. Popup choices only reply or dismiss. For a direct download, put the link only in `attachment_url`. Keep it out of the QR field `url` and all card text. Pass `attachment_bytes` and `attachment_sha256` when known. Set `attachment` to a new filename or omit it for auto-named photos. Omit both `location` and `revision` to use this screen’s default. For a file already saved with `thinksmart.storage`, supply only its relative `attachment` path with the original `location` and `revision`. Check `logged` for receipt and `popup_queued` for popup status. The permissions are `notify_card` to show a card, `storage_read` for attachments and `storage_write` to save files.
-
-</details>
-
-## Muse desktop screensaver
-
-Enable the Muse plugin and screensaver, then choose **设置 → 显示 → 屏保 → 屏保样式 → Muse 桌面** and tap **预览** (Preview). This optional style works on both screen sizes without a NAS. Choose a different style here to switch back.
-
-- **Time and tasks**: the clock and lake scene follow local time. The display shows available weather, the pinned or earliest task with up to three unfinished items, upcoming tasks, and one household note. Tap to exit, then edit lists in **Muse → 家庭助手**. Without tasks or a note, the clock takes center stage
-- **Let Muse manage it**: ask Muse on the phone to pin a checklist or “Leave a note on the Muse desktop for six hours saying dinner is at six.” A new note replaces the previous one. It holds up to 48 characters and stays for 24 hours unless you ask for 1 to 168 hours. To clear it, ask Muse to remove the desktop note
-- **Privacy and permissions**: only share content suitable for everyone near the screen. The display refreshes local data about once per minute while visible. Home read is required. Inbox counts require storage read and exclude file content. Posting a note also requires home write and card permissions. Notes do not wake the display. The panel follows the screensaver schedule and stays hidden while the screen is off. Disabling Muse falls back to the flip clock
-
-<details>
-<summary>For developers</summary>
-
-Use `thinksmart.family` with action `desk_note`, field `note` (up to 48 characters, empty to clear) and optional `hours` (1–168, default 24). Use `create` or `update` with `pinned=true` to pin a list.
 
 </details>
 

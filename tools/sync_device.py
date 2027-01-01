@@ -68,16 +68,16 @@ def default_ssh_key() -> str:
 
 
 def collect_module_files(selected_modules=None, hardware_model: str = "cd-18781y") -> list[dict]:
-    """Return list of {'module', 'local_path', 'remote_path', 'owner', 'mode'} entries."""
+    """List deployable files and their targets."""
     items = []
     by_remote: dict[str, int] = {}
     _lib_files_644 = frozenset({
-        "thinksmart_http.py", "thinksmart_plugins.py", "thinksmart_themes.py", "thinksmart_photos.py",
+        "thinksmart_didi.py", "thinksmart_didi_mcp.py", "thinksmart_http.py", "thinksmart_plugins.py", "thinksmart_themes.py", "thinksmart_photos.py",
         "thinksmart_ota.py", "thinksmart_deps.py", "thinksmart_tz.py", "thinksmart_muse_policy.py", "thinksmart_muse_ops.py", "thinksmart_muse_storage.py",
-        "thinksmart_subsonic.py", "thinksmart_fnmusic.py", "thinksmart_smb_music.py",
+        "thinksmart_subsonic.py", "thinksmart_fnmusic.py", "thinksmart_fn_library.py", "thinksmart_fn_queue.py", "thinksmart_smb_music.py",
         "thinksmart_muse_family.py", "thinksmart_muse_library.py", "thinksmart_muse_rooms.py", "thinksmart_muse_inbox.py", "thinksmart_pdf_vendor.zip",
         "thinksmart_smb_vendor.zip", "thinksmart_wakeword.py", "thinksmart_wakeword_pinyin.txt",
-        "thinksmart_study_local.py", "thinksmart_chat.py", "thinksmart_kuma.py", "thinksmart_market.py", "thinksmart_ha.py", "thinksmart_ha_catalog.py", "thinksmart_ha_features.py", "thinksmart_ha_sync.py", "thinksmart_ha_web.py", "thinksmart_netease.py", "thinksmart_music_ui.py",
+        "thinksmart_study_local.py", "thinksmart_chat.py", "thinksmart_kuma.py", "thinksmart_cfsm.py", "thinksmart_monitor_sources.py", "thinksmart_market.py", "thinksmart_ha.py", "thinksmart_ha_catalog.py", "thinksmart_ha_video.py", "thinksmart_ha_features.py", "thinksmart_ha_sync.py", "thinksmart_ha_web.py", "thinksmart_netease.py", "thinksmart_music_ui.py",
     })
 
     def _is_junk(p: Path) -> bool:
@@ -116,17 +116,12 @@ def collect_module_files(selected_modules=None, hardware_model: str = "cd-18781y
         for p in sorted(ldir.rglob("*")):
             if not p.is_file() or _is_junk(p) or p.suffix in (".pyc", ".pyo"):
                 continue
-            rel_parts = p.relative_to(ldir).parts
-            if any(part in bad_parts for part in rel_parts):
+            path = p.relative_to(ldir)
+            if not bad_parts.isdisjoint(path.parts):
                 continue
-            rel = p.relative_to(ldir).as_posix()
-            if (
-                rel in skip_set
-                or any(rel.startswith(pfx) for pfx in skip_prefixes)
-                or rel.endswith(".example.yaml")
-                or rel.endswith(".example.json")
-                or rel.endswith(".example")
-            ):
+            rel = path.as_posix()
+            if (rel in skip_set or rel.startswith(tuple(skip_prefixes))
+                    or rel.endswith(('.example.yaml', '.example.json', '.example'))):
                 continue
             mode = 0o755 if p.suffix == ".sh" else 0o644
             add_file(mod, p, f"{rdir}/{rel}", owner=owner, mode=mode)
@@ -207,23 +202,21 @@ def collect_module_files(selected_modules=None, hardware_model: str = "cd-18781y
 
     # 11. system
     add_file("system", DEV_DIR / "prebuilt/arm64/libview_profile_7504d4d4398c83e3.so", "/usr/local/lib/libview_profile_7504d4d4398c83e3.so", "root", 0o755)
+    shared = {
+        ("admin", "hub", "study", "tutor"): ("chat",),
+        ("admin", "hub"): ("doubao_v3",),
+        ("admin",): ("voice_settings",),
+        ("home",): ("market", "ha_video", "didi_mcp"),
+        ("home", "admin"): ("didi", "ha", "ha_catalog", "ha_features", "ha_sync", "ha_web"),
+        ("qqmusic", "admin"): ("netease",),
+        ("qqmusic",): ("music_ui", "fn_library", "fn_queue", "fnmusic"),
+        ("admin", "monitor"): ("kuma", "cfsm", "monitor_sources"),
+        ("home", "client", "hub", "admin"): ("muse_rooms",),
+    }
+    deps = {f"thinksmart_{n}.py": mods for mods, names in shared.items() for n in names}
     for p in sorted((DEV_DIR / "system/bin").glob("*")):
         mode = 0o644 if p.name in _lib_files_644 else 0o755
-        # A partial update must also work on devices predating the shared chat helper.
-        consumers = ("admin", "hub", "study", "tutor") if p.name == "thinksmart_chat.py" else ()
-        if p.name == "thinksmart_market.py":
-            consumers = ("home",)
-        if p.name in ("thinksmart_ha.py", "thinksmart_ha_catalog.py", "thinksmart_ha_features.py", "thinksmart_ha_sync.py", "thinksmart_ha_web.py"):
-            consumers = ("home", "admin")
-        if p.name == "thinksmart_netease.py":
-            consumers = ("qqmusic", "admin")
-        if p.name == "thinksmart_music_ui.py":
-            consumers = ("qqmusic",)
-        if p.name == "thinksmart_kuma.py":
-            consumers = ("admin", "monitor")
-        if p.name == "thinksmart_muse_rooms.py":
-            consumers = ("home", "client", "hub", "admin")
-        add_file("system", p, f"/usr/local/bin/{p.name}", "root", mode, required_by=consumers)
+        add_file("system", p, f"/usr/local/bin/{p.name}", "root", mode, required_by=deps.get(p.name, ()))
     for p in sorted((DEV_DIR / "system/sbin").glob("*")):
         sbin_consumers = ("configs",) if p.name == "thinksmart-wifi-watchdog" else ()
         add_file("system", p, f"/usr/local/sbin/{p.name}", "root", 0o755, required_by=sbin_consumers)
@@ -1060,61 +1053,51 @@ def _iter_policy_files(repo_root: Path) -> list[str]:
     return sorted(out)
 
 
+# Loaded exclusively by import() in the voice UI, never by a classic <script>.
+_JS_MODULES = {"device/xiaozhi-client/web/v2/muse_reading.js"}
+
+
 def _check_js_chunks(chunks: list[tuple[str, str]]) -> list[str]:
+    """Parse only. Never import, link or execute the device's JavaScript."""
     if not chunks:
         return []
-    jsc_bin = _MAC_JSC_PATH if os.access(_MAC_JSC_PATH, os.X_OK) else None
-    node_bin = None if jsc_bin else shutil.which("node")
-    if not jsc_bin and not node_bin:
+    jsc = os.access(_MAC_JSC_PATH, os.X_OK)
+    engine = _MAC_JSC_PATH if jsc else shutil.which("node")
+    if not engine:
         return []
-
-    errs: list[str] = []
     with tempfile.TemporaryDirectory() as td:
-        tmp_dir = Path(td)
-        manifest = []
-        for idx, (label, code) in enumerate(chunks):
-            p = tmp_dir / f"chunk_{idx}.js"
-            p.write_text(code, encoding="utf-8")
-            manifest.append({"name": label, "path": str(p)})
-        if jsc_bin:
-            driver = tmp_dir / "driver.js"
-            driver.write_text(
-                "var items = " + json.dumps(manifest) + ";\n"
-                "var failed = false;\n"
-                "for (var i = 0; i < items.length; i++) {\n"
-                "  try { new Function(readFile(items[i].path)); } catch (e) {\n"
-                "    print('JS_ERR::' + items[i].name + '::' + e);\n"
-                "    failed = true;\n"
-                "  }\n"
-                "}\n"
-                "if (failed) quit(1);\n",
-                encoding="utf-8",
-            )
-            r = subprocess.run([jsc_bin, str(driver)], capture_output=True, text=True, timeout=30)
-        else:
-            driver = tmp_dir / "driver.cjs"
-            driver.write_text(
-                "const fs = require('fs');\n"
-                "const items = " + json.dumps(manifest) + ";\n"
-                "let failed = false;\n"
-                "for (const it of items) {\n"
-                "  try { new Function(fs.readFileSync(it.path, 'utf8')); } catch (e) {\n"
-                "    console.log('JS_ERR::' + it.name + '::' + e.message);\n"
-                "    failed = true;\n"
-                "  }\n"
-                "}\n"
-                "if (failed) process.exit(1);\n",
-                encoding="utf-8",
-            )
-            r = subprocess.run([node_bin, str(driver)], capture_output=True, text=True, timeout=30)
-        if r.returncode != 0:
-            for line in (r.stdout + "\n" + r.stderr).splitlines():
-                if line.startswith("JS_ERR::"):
-                    _, name, msg = (line.split("::", 2) + ["", ""])[:3]
-                    errs.append(f"{name}: JavaScript syntax error: {msg}")
-            if not errs:
-                errs.append(f"JavaScript syntax check failed: {(r.stderr or r.stdout).strip()}")
-    return errs
+        tmp = Path(td)
+        files = []
+        for i, (name, text) in enumerate(chunks):
+            path = f"chunk_{i}.js"
+            (tmp / path).write_text(text, encoding="utf-8")
+            files.append([name, path, name in _JS_MODULES])
+        parser = (
+            "const report = print;\n"
+            "function parse(path, esm) { if (esm) checkModuleSyntax(readFile(path)); else checkSyntax(path); }\n"
+            if jsc else
+            "const vm = require('node:vm'), read = p => require('node:fs').readFileSync(p,'utf8');\n"
+            "const report = console.log;\n"
+            "function parse(path, esm) { if (esm) new vm.SourceTextModule(read(path)); else new vm.Script(read(path)); }\n"
+        )
+        driver = "check.js" if jsc else "check.cjs"
+        (tmp / driver).write_text(
+            parser + "for (const [name, file, esm] of " + json.dumps(files) + ") {\n"
+            "  try { parse(file, esm); }\n"
+            "  catch (e) { report('JS_ERR::' + name + '::' + e.message); }\n"
+            "}\n", encoding="utf-8",
+        )
+        cmd = [engine, driver] if jsc else [engine, "--experimental-vm-modules", driver]
+        r = subprocess.run(cmd, cwd=td, capture_output=True, text=True, timeout=30)
+    # macOS jsc may exit successfully even after quit(1). Always read diagnostics.
+    errors = []
+    for line in r.stdout.splitlines():
+        if line.startswith("JS_ERR::"):
+            _, name, message = line.split("::", 2)
+            errors.append(f"{name}: JavaScript syntax error: {message}")
+    if r.returncode:
+        errors.append(f"JavaScript syntax check failed: {(r.stderr or r.stdout).strip()}")
+    return errors
 
 
 def lint_repo_policies(repo_root: Path = REPO_ROOT) -> list[str]:
@@ -1422,6 +1405,8 @@ need_intercom_restart = any(
 _SHARED_LIB_MODS = {{
     '/usr/local/bin/thinksmart_subsonic.py': {{'qqmusic'}},
     '/usr/local/bin/thinksmart_fnmusic.py': {{'qqmusic'}},
+    '/usr/local/bin/thinksmart_fn_library.py': {{'qqmusic'}},
+    '/usr/local/bin/thinksmart_fn_queue.py': {{'qqmusic'}},
     '/usr/local/bin/thinksmart_smb_music.py': {{'qqmusic'}},
     '/usr/local/bin/thinksmart_smb_vendor.zip': {{'qqmusic', 'home', 'admin'}},
     '/usr/local/bin/thinksmart_ota.py': {{'client', 'admin'}},
@@ -1442,13 +1427,20 @@ _SHARED_LIB_MODS = {{
     '/usr/local/bin/thinksmart_study_local.py': {{'study'}},
     '/usr/local/bin/thinksmart_market.py': {{'home'}},
     '/usr/local/bin/thinksmart_ha.py': {{'home', 'admin'}},
+    '/usr/local/bin/thinksmart_didi.py': {{'home', 'admin'}},
+    '/usr/local/bin/thinksmart_didi_mcp.py': {{'home'}},
     '/usr/local/bin/thinksmart_ha_catalog.py': {{'home', 'admin'}},
+    '/usr/local/bin/thinksmart_ha_video.py': {{'home'}},
     '/usr/local/bin/thinksmart_ha_features.py': {{'home', 'admin'}},
     '/usr/local/bin/thinksmart_ha_sync.py': {{'home', 'admin'}},
     '/usr/local/bin/thinksmart_ha_web.py': {{'home', 'admin'}},
     '/usr/local/bin/thinksmart_netease.py': {{'qqmusic', 'admin'}},
     '/usr/local/bin/thinksmart_music_ui.py': {{'qqmusic'}},
+    '/usr/local/bin/thinksmart_cfsm.py': {{'admin', 'monitor'}},
+    '/usr/local/bin/thinksmart_monitor_sources.py': {{'admin', 'monitor'}},
     '/usr/local/bin/thinksmart_kuma.py': {{'admin', 'monitor'}},
+    '/usr/local/bin/thinksmart_doubao_v3.py': {{'admin', 'hub'}},
+    '/usr/local/bin/thinksmart_voice_settings.py': {{'admin'}},
     '/usr/local/bin/thinksmart_chat.py': {{'admin', 'hub', 'study', 'tutor'}},
     '/usr/local/bin/thinksmart_study_worker.py': {{'study'}},
     '/usr/local/bin/thinksmart_wakeword.py': {{'client', 'admin'}},

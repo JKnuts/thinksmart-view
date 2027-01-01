@@ -124,6 +124,7 @@ function renderLibrarySourceCards() {      // 接上了新的地方，或者拔�
   if (srcView('library').dataset.page === 'own') renderLibPlaces();
 }
 function renderLibraryView(force = false) {
+  hideFnPager();
   if (!libSource || !libSourceUserPicked) {
     const firstActive = NAS_SOURCE_ORDER.find(s => myNasSources[s] && myNasSources[s].active);
     libSource = firstActive || (myUsbOnlyTracks.length > 0 || myUsbMounted ? 'usb' : 'local');
@@ -148,7 +149,8 @@ function libWallHtml(src, err = '') {
   if (!first && !lists && !albums) return srcMsg('', text, err ? `<button type="button" class="btn-green" onclick="loadLibrary(true)">${icon('i-refresh')}重新连接</button>` : '');
   const tail = albums ? (libSortOf(src) === 'random' ? listMoreHtml('换一批') : c.more ? listMoreHtml('加载更多') : '')
     : !err && c.sort && !busy && lists ? '' : `<div class="src-tip">${esc(text)}</div>`;
-  return first + lists + albums + tail;
+  const all = src === 'fnmusic' && has('all') ? libTile(FN_ALL, '全部歌曲', { art: SRC_ART.all() }) : '';
+  return first + all + lists + albums + tail;
 }
 const libAlbumTile = a => libTile(a.pl_id, a.name || '专辑', { cover: a.cover, sub: [a.artist, a.year, a.song_count ? `${Math.trunc(a.song_count)} 首` : ''].filter(Boolean).join(' · ') });
 function drawLibWall(src, err = '') {
@@ -214,47 +216,6 @@ function renderLibNas(force = false) {
   loadLibAlbums(src, force);
 }
 
-/* ---------- NAS：一个歌单、一张专辑 ---------- */
-async function selectLibNasView(viewId, btnEl, force = false) {
-  const src = activeNasSource(), key = String(viewId || `${src}:random`), random = key === `${src}:random`, star = key === `${src}:starred`;
-  libNasViewBySrc[src] = key;
-  if (!libNasNow()) return;
-  const reqSeq = ++libReqSeq, name = nasNameOf(src);
-  const al = subAlbumsCacheBySrc[src].list.find(a => a.pl_id === key), sp = (myNasPlaylists[src] || []).find(x => x.id === key);
-  let title = random ? '随便听听' : star ? '我喜欢' : al ? al.name : sp ? cleanName(sp.name) : name;
-  if (title.startsWith(name + ' · ')) title = title.slice(name.length + 3);
-  const by = al ? [al.artist, al.year].filter(Boolean).join(' · ') : '', sub = n => [by, `${n} 首`].filter(Boolean).join(' · ');
-  const n0 = al ? al.song_count : sp && !random ? sp.count : null, subEl = document.getElementById('libSub');
-  srcOpen('library', { name: title, sub: n0 ? sub(n0) : by || '读取中…', art: random ? SRC_ART.dice() : star ? SRC_ART.heart() : '', cover: (al || sp || {}).cover });
-  document.getElementById('btnLibRefresh').hidden = !random;
-  document.getElementById('btnLibShuffle').hidden = random;
-  const box = document.getElementById('libContentBox'), cached = !force ? plTracksCache.get(key) : null;
-  const here = () => reqSeq === libReqSeq && libNasNow() === src && libNasViewBySrc[src] === key;
-  if (cached) {
-    libTracks = cached.tracks;
-    subEl.textContent = sub(libTracks.length);
-    renderSongRows(libTracks, 'libContentBox', 'libTracks', false);
-    if (monoNow() - cached.at <= 180000) return;
-  } else if (force !== 'keep' || !box.firstChild) {
-    libTracks = [];
-    setListEmpty(box, `<div class="list-empty">正在读取${esc(name)}…</div>`);
-  }
-  try {
-    const res = await api('/api/music/playlist/tracks', { id: key }, 12000);
-    if (res && res.ok === false) throw new Error(res.error || '');
-    const tracks = res.tracks || [], nextSig = tracksSig(tracks);
-    plTracksCache.set(key, { tracks, sig: nextSig, at: monoNow() });
-    while (plTracksCache.size > 10) plTracksCache.delete(plTracksCache.keys().next().value);
-    if (!here()) return;
-    libTracks = tracks;
-    subEl.textContent = sub(tracks.length);
-    if (!cached || nextSig !== cached.sig || !box.querySelector('.song-row')) renderSongRows(libTracks, 'libContentBox', 'libTracks', false);
-  } catch (e) {
-    if (!cached && here() && (force !== 'keep' || !box.querySelector('.song-row'))) setListEmpty(box, `<div class="list-empty">${esc(nasErrText(e, name))}</div>`);
-  }
-}
-SRC_ACT.lib = { open: id => selectLibNasView(id, null, /:random$/.test(id)), play: (id, el) => srcPlay(el, 'lib:' + id, () => plTracksOf(id)) };
-
 /* ---------- 本机、U盘：一个个文件夹；只有一个文件夹时直接列歌 ---------- */
 const libFiles = kind => kind === 'usb' ? myUsbOnlyTracks : myLocalTracks;
 const libFolderOf = t => (t && t.album) || '默认目录';
@@ -319,11 +280,10 @@ function refreshLibraryView() {
   loadLibrary(true);
   if (NAS_SOURCE_ORDER.some(s => myNasSources[s] && myNasSources[s].active)) loadLibrary(true);
 }
-function reloadLibList() {      // 随便听听：换一批
-  const src = libNasNow();
-  if (!src || !libNasViewBySrc[src]) return;
-  plTracksCache.delete(libNasViewBySrc[src]);
-  selectLibNasView(libNasViewBySrc[src], null, true);
+function reloadLibList() {
+  const key = libNasViewBySrc[libNasNow()];
+  if (key !== 'fnmusic:random') plTracksCache.delete(key);
+  if (key) selectLibNasView(key, null, key === 'fnmusic:random' ? 'batch' : true);
 }
 
 /* ---------- 读曲库 ---------- */

@@ -37,6 +37,7 @@ import aiohttp
 from aiohttp import web
 from thinksmart_http import accepts_gzip, etag_matches
 from thinksmart_display import DisplayControl
+from thinksmart_monitor_sources import MonitorSources
 
 LOG = logging.getLogger('thinksmart-monitor')
 _ORIG_CLIENT_SESSION = aiohttp.ClientSession
@@ -1511,6 +1512,11 @@ def build_voice_summary(snap: dict, query: str = '', focus: str = '') -> str:
     want_billing = focus == 'billing' or any(k in q for k in ('多少钱', '年费', '账单', '花销', '费用', '成本', '总价'))
     want_expiry = focus == 'expiry' or any(k in q for k in ('到期', '续费', '过期'))
 
+    if snap.get('server_provider') == 'cf':
+        from thinksmart_cfsm import spoken
+        note = spoken(snap, q, matched_srv, want_traffic, want_carrier and not cmp_mode)
+        if note:
+            return note
     if want_links and local_links:
         l_bits = [f"{lk.get('name')} {lk.get('detail')}" for lk in local_links if isinstance(lk, dict)]
         if l_bits:
@@ -1762,7 +1768,7 @@ def _read_regular_json(path: Path, max_bytes: int = 262144):
         os.close(fd)
 
 
-class Monitor:
+class Monitor(MonitorSources):
     def __init__(self, assets, state_dir=None, auto_discover: bool | None = None):
         self.assets = Path(assets)
         if auto_discover is None:
@@ -2154,37 +2160,6 @@ class Monitor:
             else:
                 self._save_events()
 
-    def _source(self):
-        source = getattr(self, '_override_cfg', {}).get('monitor_source')
-        return source if source in ('kuma', 'both') else 'nezha'
-
-    def _sync_kuma(self):
-        if not getattr(self, '_in_service', False):
-            return
-        cfg = self._override_cfg.get('kuma') if self._source() != 'nezha' else None
-        if self._kuma:
-            if self._kuma.cfg == cfg and not self._kuma.task.done():
-                return
-            self._kuma.task.cancel()
-            self._kuma = None
-        if isinstance(cfg, dict):
-            try:
-                from thinksmart_kuma import Feed
-                feed = Feed(cfg, self._override_cfg_path.with_name('kuma-history.gz'))
-            except (ImportError, TypeError, ValueError, RecursionError):
-                # A partial update or unreadable Kuma config must not block Nezha.
-                return
-            self._kuma_generation += 1
-            self._kuma = feed
-            self._kuma.task = asyncio.create_task(self._kuma.run(self._runtime_override))
-
-    def _kuma_revision(self):
-        feed = self._kuma
-        if not feed:
-            return ''
-        view = feed.view()
-        return f"{self._kuma_generation}.{feed.rev}.{int(view['stale'])}.{int(bool(view['notice']))}"
-
     def _runtime_override(self) -> dict:
         p = getattr(self, '_override_cfg_path', None)
         if p is None:
@@ -2211,11 +2186,12 @@ class Monitor:
             # A damaged file must not implicitly switch a running monitor to another source.
             pass
         self._sync_kuma()
+        self._sync_cf()
         raw_prx = self._override_cfg.get('nezha_proxy')
         eff = (
             self._clean_nezha_origin(self._override_cfg.get('nezha_host', '')),
             raw_prx.strip() if isinstance(raw_prx, str) else None,
-            self._source() == 'kuma',
+            self._cf is not None or self._source() == 'kuma',
         )
         prev_eff = getattr(self, '_eff_override_tuple', None)
         if prev_eff is not None and eff != prev_eff:
@@ -2365,7 +2341,7 @@ class Monitor:
         order = self._proxy_order()
         last_exc = None
         async with cm as session:
-            if self._source() == 'kuma':
+            if self._cf or self._source() == 'kuma':
                 raise OSError('Nezha disabled')
             for idx, cand in enumerate(order):
                 try:
@@ -2390,7 +2366,7 @@ class Monitor:
     async def _ws_connect_with_fallback(self, session, receive_timeout: float):
         order = self._proxy_order()
         ws_url, ws_origin = self._ws_upstream_and_origin()
-        if self._source() == 'kuma':
+        if self._cf or self._source() == 'kuma':
             raise OSError('Nezha disabled')
         last_exc = None
         for idx, cand in enumerate(order):
@@ -3247,6 +3223,8 @@ class Monitor:
 
     def snapshot(self):
         self._runtime_override()
+        if self._cf:
+            return self._cf.snapshot()
         if self._source() == 'kuma':
             return {'connected': False, 'age': None, 'received_at': None, 'nezha_configured': False,
                     'servers': [], 'traffic': None, 'traffic_cached': None, 'extra_traffic': {},
@@ -3420,6 +3398,8 @@ class Monitor:
                 return _out('已恢复', False, False, alert_kind='kuma', probe_fresh=True)
             return _out('', False, False, alert_kind='kuma', probe_fresh=bool(feed.updated and not feed.uncertain))
 
+        if self._cf:
+            return self._cf.badge(_out, kuma_badge() if self._source() == 'both' else None)
         if self._source() == 'kuma':
             return kuma_badge()
         servers = (self.servers if (getattr(self, 'auto_discover', False) and self.servers) or len(self.servers) == len(self.seed)
@@ -3618,7 +3598,7 @@ class Monitor:
 
     def _has_configured_nezha(self) -> bool:
         self._runtime_override()
-        if self._source() == 'kuma':
+        if self._cf or self._source() == 'kuma':
             return False
         eff_tuple = getattr(self, '_eff_override_tuple', None)
         if eff_tuple and eff_tuple[0]:
@@ -3725,6 +3705,9 @@ class Monitor:
 
     async def _wake_and_snapshot(self, wait_s: float | None = None, lease: float | None = None):
         self._runtime_override()
+        if self._cf:
+            await self._cf.view(FIRST_DATA_WAIT if wait_s is None else wait_s, lease)
+            return self.snapshot()
         if self._source() == 'kuma':
             return self.snapshot()
         idle = not self.connected
@@ -3907,6 +3890,8 @@ class Monitor:
 
         def kuma_status():
             result = dict(monitor_source=self._source(), kuma_rev=self._kuma_revision())
+            if self._cf:
+                result['server_provider'] = 'cf'
             if self._kuma and not self._kuma.view()['stale']:
                 result['kuma_down'] = self._kuma.down
             return result
@@ -3923,26 +3908,7 @@ class Monitor:
             snap = await self._wake_and_snapshot()
             if self._source() != 'nezha':
                 snap.update(kuma_status())
-            tr = snap['traffic']
-            links_sig = tuple((l['id'], l['status'], l['detail']) for l in snap['local_links'])
-            umap_sig = tuple(sorted((k, v.get('ms'), v.get('status')) for k, v in snap['unicom_map'].items()))
-            isp_sig = tuple(sorted(
-                (sk, tuple(sorted((ik, iv.get('ms'), iv.get('loss'), iv.get('status'), iv.get('stale')) for ik, iv in sv.items())))
-                for sk, sv in snap['isp_map'].items() if isinstance(sv, dict)
-            ))
-            extra_sig = tuple(sorted(
-                (k, v.get('from'), v.get('complete'), v.get('used_bytes'), v.get('limit_bytes'), v.get('calibrated'), v.get('remaining_bytes'))
-                for k, v in snap['extra_traffic'].items()
-            ))
-            carriers_sig = tuple(
-                (c.get('name'), c.get('latest_ms'), c.get('loss_pct'), c.get('status'), c.get('stale'), c.get('end_ts'))
-                for c in snap['carriers'] if isinstance(c, dict)
-            )
-            mkey = (snap.get('monitor_source'), snap.get('kuma_rev'), self._seq, len(self.servers), snap['received_at'], snap['connected'],
-                    snap['age'] is not None, snap.get('nezha_configured'), snap.get('upstream_error'),
-                    self._traffic_seq, bool(tr and tr.get('available')),
-                    bool(snap['traffic_cached']), extra_sig, carriers_sig,
-                    len(self._events), len(snap['offline_since']), links_sig, umap_sig, isp_sig)
+            mkey = self._state_key(snap)
             if len(self._state_etag_memo) == 3 and self._state_etag_memo[0] == mkey:
                 etag, core_bytes = self._state_etag_memo[1], self._state_etag_memo[2]
             else:
@@ -3964,7 +3930,7 @@ class Monitor:
 
         async def server_latency(request):
             self._runtime_override()
-            if self._source() == 'kuma':
+            if self._cf or self._source() == 'kuma':
                 raise web.HTTPNotFound()
             raw_id = request.query.get('id') or ''
             try:
@@ -4083,7 +4049,10 @@ class Monitor:
                     if failed:
                         txt += f"{len(failed)} 项异常，包括" + '、'.join(failed[:3]) + '。'
             else:
-                txt = build_voice_summary(snap, query=q, focus=focus)
+                if snap.get('server_provider') == 'cf' and not (snap['connected'] and snap['servers']):
+                    txt = 'CF 面板暂时无法更新。' if not snap['connected'] else 'CF 面板暂无公开节点。'
+                else:
+                    txt = build_voice_summary(snap, query=q, focus=focus)
                 if self._source() == 'both' and self._kuma and not focus and _match_server_by_query(snap.get('servers') or [], q_low, _main_id(snap)) is None:
                     kv = self._kuma.view()
                     if kv and kv.get('updated') and not kv.get('stale'):
@@ -4108,6 +4077,8 @@ class Monitor:
                 'reason': upstream_reason(self._last_upstream_err) if not fresh else '',
                 'monitor_source': src,
             }
+            if self._cf:
+                out.update(self._cf.health())
             if src != 'nezha':
                 feed = self._kuma
                 kv = feed.view() if feed else None
@@ -4169,7 +4140,7 @@ class Monitor:
                 self._in_service = False
                 kuma_task = self._kuma.task if self._kuma else None
                 self._kuma = None
-                for bg in (kuma_task, task, probe_task, self._warm_task, self._traffic_task):
+                for bg in (self._cf.task if self._cf else None, kuma_task, task, probe_task, self._warm_task, self._traffic_task):
                     if bg is not None and not bg.done():
                         bg.cancel()
                         with contextlib.suppress(asyncio.CancelledError, Exception):
@@ -4206,6 +4177,9 @@ class Monitor:
         app.router.add_post('/api/display', display_change)
         app.router.add_post('/api/display/preview', display_change)
         async def servers_catalog(request):
+            self._runtime_override()
+            if self._cf:
+                return web.json_response([], headers={'Cache-Control': 'no-store'})
             self._reload_servers_config()
             cached = getattr(self, '_servers_catalog_http_cache', None)
             if cached is not None and cached[0] is self.seed:

@@ -290,6 +290,10 @@ def judge_xiaozhi(text, matcher, sure=False):
         if (sound in _XIAO_OTHER or name in _XIAO_OTHER_CHARS or name + after in _XIAO_OTHER_WORDS
                 or name in _PARTICLES                                    # 你好小啊
                 or (name == '子' and not after)                          # 你好小子
+                # During overlapping speech a stray syllable can turn 小子
+                # into a bare 小杰 / 小泽. Preserve an isolated far-field
+                # greeting and a name followed by a command.
+                or (j > 1 and name in ('杰', '泽') and not after)
                 or (name.isascii() and len(name) > 2)                    # one letter is a blurred 智, a word is not
                 or (sure and sound not in _XIAO_SURE and not (name.isascii() and name))):
             return False, 'asr_xz_other_name'
@@ -305,6 +309,58 @@ def _once_is_enough(why, strict) -> bool:
     if strict >= 2:
         return not why.startswith(_BLURRED_WHY)
     return strict <= 0 or why != 'asr_far_misi'          # 你好迷思 / 米斯: seldom 缪斯, more often what it says
+
+
+def muse_timing(audio, hit_meta):
+    """Locate m and s for the 10-token n i h ao m ei y ou s i path only."""
+    try:
+        ts, end = hit_meta
+        if len(ts) != 10:
+            return None
+        ts = tuple(map(float, ts))
+        end = float(end)
+        if not (0 <= ts[0] < ts[-1] <= end and .3 <= ts[-1] - ts[0] <= MAX_WORD
+                and end - ts[0] <= len(audio) / 16000 + .01
+                and all(a < b for a, b in zip(ts, ts[1:]))):
+            return None
+        return ts, len(audio) - round((end - ts[-2]) * 16000)
+    except (TypeError, ValueError, OverflowError):
+        return None
+
+
+def _distinct_sh(audio, hit_meta):
+    """Only disambiguate a blurred 没有事 with both an extra beat and a sustained sh.
+
+    Timestamps lag speech. Look just before the s token, using relative band
+    energy so a quiet far-field call is never rejected on level alone.
+    """
+    timing = muse_timing(audio, hit_meta)
+    if not timing:
+        return False
+    ts, pos = timing
+    middle = ts[-2] - ts[4]
+    if not .23 <= middle <= .68 or ts[4] - ts[0] < .16 or pos < 5760:
+        return False
+    # At faster speech rates m-to-s alone overlaps 缪斯. Require a separate
+    # ei beat (two 40 ms token steps) and stronger frication in that case.
+    fast = middle < .34
+    if fast and ts[6] - ts[5] < .075:
+        return False
+    x = np.asarray(audio[pos - 5760:pos + 640], dtype=np.float32)
+    if x.ndim != 1 or x.size < 1600 or not np.isfinite(x).all():
+        return False
+    # 20 ms windows, 10 ms hop. At 16 kHz each bin is 50 Hz.
+    frames = np.lib.stride_tricks.sliding_window_view(x, 320)[::160]
+    power = np.abs(np.fft.rfft(frames * np.hanning(320), axis=1)) ** 2
+    energy = power.sum(axis=1)
+    low, sh, high = (power[:, i:j].sum(axis=1) for i, j in ((1, 36), (36, 94), (94, 155)))
+    peak = energy.max()
+    strong = (energy > .012 * peak) & (sh > .72 * low) & (sh > 2.5 * high)
+    voiced = (energy > .06 * peak) & (low > 2 * sh) & (low > 2 * high)
+    # A steady hiss, a click or silence is not a vowel-to-fricative transition.
+    if voiced.sum() < 4 or strong.sum() > 18:
+        return False
+    return np.convolve(strong, np.ones(9), 'valid').max() >= (5 if fast else 4)
 
 
 class AsrVerifier:
@@ -399,6 +455,7 @@ class AsrVerifier:
         strict: 2 防误醒, 1 默认, 0 高灵敏. words: the wake words that are switched on (label is). later: () -> (audio,
         hit_meta) with what the microphone has brought since. Raises when not loaded; the caller then uses
         the old check."""
+        original, timing = audio, hit_meta
         looks, ms = [], 0
         for again in (False, True):
             if again:
@@ -414,6 +471,9 @@ class AsrVerifier:
             looks.append((word, why, text))
             if word and (_once_is_enough(why, strict) or (again and looks[0][0] == word)):
                 self.last_ms = ms
+                if (label == word == MUSE_LABEL and why == 'asr_far_meiyou'
+                        and _tokens(text)[-1][1] == 'shi' and _distinct_sh(original, timing)):
+                    return '', 'asr_other_sh', text
                 return word, why + ('_2' if again else ''), text
         self.last_ms = ms
         unsure = [why for word, why, _t in looks if word]

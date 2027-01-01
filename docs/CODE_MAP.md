@@ -59,11 +59,12 @@
 | `ha_panel.js` + `ha_panel.css`（及 `admin/web/ha_admin.js`） | 33 / 17 / 48 KB | Home Assistant 底栏入口和五主题独立面板。每屏独立保存最多六张常用卡，房间按 HA 区域、别名或名称前缀分组，场景批量操作先确认。后台「设置 → 内容与服务 → 智能家居」位于服务器监控下方（`#cfg-ha`），独立控制开关、连接和设备。底栏随主页状态 `ha_rev` 刷新，关闭、缺少地址或令牌、未选有效设备时隐藏。入口检测只读本地配置，分组开关不控制智能家居。 |
 | `ha_recipes.js` | 27 KB | [内置的社区组件](HA_PICKER.md#内置的社区组件)。由 `tools/vendor_ha_recipes.py` 校验归档并生成，包含筛选、类型排序、模式图标、读数与能力推荐逻辑及上游许可证。先于其他 HA 面板脚本加载。 |
 | `ha_model.js` | 32 KB | 屏幕与后台共用的设备分组、场景、告警、常用顺序、确认规则、前台变动通知，以及「先显示、后确认」和连点合并（`wishes()`），先于卡片引入。 |
+| `system/bin/thinksmart_ha_video.py` | 10 KB | 联想屏 HA 摄像头卡片的 HLS 分片和 MJPEG 转发，仅限当前屏幕选中的摄像头。 |
 | `system/bin/thinksmart_ha_sync.py` | 18 KB | HA 已选实体的前台订阅和按需更新、并发读合并、操作过期保护和状态缓存。后台与设备共享主页服务的订阅。 |
 | `admin/web/ha_console.js` + `ha_controls.js` + `ha_live.js` + `ha_layout.js` + `ha_sort.js` | 37 / 22 / 10 / 10 / 4 KB | 网页控制台、分类型控件、前台刷新和排队发送、横竖屏排布预览与常用编排、拖动排序。排布不发送家电指令。 |
 | `ha_faces.js` + `ha_faces.css` | 27 / 15 KB | 每种设备卡片的正面：名称、一个主要数字或状态、一排操作，以及 1 到 6 张卡片在横屏和竖屏上的位置。 |
 | `ha_cards.js` + `ha_cards.css` | 17 / 7 KB | 按 HA 设备组合已选实体，提供设备类型与状态分类、需关注、区域筛选、滑动翻页和详情框架。面板负责常用、确认和发送指令。 |
-| `ha_features.js` + `ha_features.css` + `system/bin/thinksmart_ha_features.py` | 28 / 7 / 25 KB | 按 HA 能力显示灯光、温控、媒体、风扇、扫地机、窗帘、通用数值与选择等控制。服务端检查当前状态、设备和参数范围，按需读取指定传感器曲线、摄像头画面和扫地机区域。趋势图支持触控和键盘逐点查看。 |
+| `ha_features.js` + `ha_features.css` + `system/bin/thinksmart_ha_features.py` | 35 / 7 / 26 KB | 按 HA 能力显示灯光、温控、媒体、风扇、扫地机、窗帘、通用数值与选择等控制。服务端检查当前状态、设备和参数范围，按需读取指定传感器曲线、摄像头画面和扫地机区域。趋势图支持触控和键盘逐点查看。 |
 | `system/bin/thinksmart_ha_catalog.py` + `admin/web/ha_picker.js` | 35 / 26 KB | [按设备选择 HA 功能](HA_PICKER.md)。从允许的状态列表构建清单，按注册表设备、类型和区域归类，整台勾选常用项，单选高级项。提供卡片调序和只读语音状态摘要，阻止格式化、重置等操作。管理端通过原有 `/admin/ha_admin.js` 按依赖顺序加载共享模型与后台脚本。 |
 | `qqmusic/web/sources.js` + `sources.css` | 17 / 18 KB | 音乐页四个来源（QQ音乐 / 网易云 / 电台 / 本地）的公共部分：左边选来源、上面一行选分组、封面墙、列表页的开合、「正在播放」的记号；QQ 的歌单墙和排行榜也在这里 |
 | `qqmusic/web/radio_ui.js` / `library_ui.js` / `netease_ui.js` | 19 / 26 / 8 KB | 电台（分类、节目单、续播）、本地（NAS / 飞牛 / SMB / 本机 / U盘）、网易云（推荐、歌单）各自的内容。都在主脚本前面载入，主脚本里的变量用到时才读 |
@@ -169,3 +170,15 @@
   - 若必须在老入口文件挂接路由或引入脚本（原则上不超过 10～15 行），优先顺手将相邻旧逻辑外置抽离，保证老文件**总行数只减不增**。
 - **“动哪拆哪”**：不专门停工重拆稳定的老代码（保护 238 个回归测试）；仅在修改或扩展某个旧板块时顺手外置并同步更新对应单测。
 - **平板系列（如 Surface Go 3 / x86_64）**：所有平板专属新能力（影音中心、浏览器托管、MPV 硬解、双摄桥接、内存调度等）从第一行起即放进独立插件目录，严格执行小文件模块化，确保零构建部署且多 AI 并行开发无冲突。
+
+### 出行插件与主题预览
+
+- 滴滴打车默认关闭，独立开关见 `device/system/bin/thinksmart_plugins.py`。网页后台「功能开关 → 出行」中的「设置」按需加载 `device/admin/web/didi_admin.js`。密钥与最多 12 个常用地点保存在设备 `/var/lib/thinksmart-home/didi.json`（0600），不写入仓库。关闭开关保留配置，可在设置中删除。
+- `device/system/bin/thinksmart_didi.py` 注册后台与主页接口。`thinksmart_didi_mcp.py` 仅查地点、估价和生成滴滴 App 行程链接。`device/home/web/didi.{html,css,js}` 只在打开时加载，复用本地 `qrcode.js`。仅展示同一次估价的车型与价格，核对起终点、车型后凭一次性凭证生成单个滴滴 HTTPS 链接的二维码。改路线、重估、切换配置或超时会使原凭证失效。手机扫码后在滴滴 App 确认，设备不直接下单、付款或取消订单。
+- `core/agent/didi_voice.py` 识别明确的叫车指令，经 `/api/navigate` 与 `home_overlay.js` 传入临时起终点。语音只填草稿，常用地址由服务端在点选或搜索时解析。关闭时跳过本地打车处理，桌面、语音入口与查询接口分别检查开关。离线回归见 `device/tests/test_didi.py`。
+
+admin/web/theme-<主题>-<land|port>-<dark|light>.webp 是横竖屏 × 深浅色四张桌面实拍图。
+预览按用户顺序从图末尾的底栏逐格取图。改格子或样式时需重拍并更新 _TS_SHOT_VER。
+经典用 rk36。画报用 kit84（相框、点按、天气画报，第三块由 gw89 + mksheet84 更新），仅点按显示底栏。
+小伙伴用 kit85（球球黑底、点按经典桌面）。窗景用 kit117 的 store.cjs + mkstore.py，透明图标按 _TS_VISTA 摆。
+r89 只更新画报第三块（1218），r144 只更新窗景的单色 Muse 图标（1226）。

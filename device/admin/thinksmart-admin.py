@@ -64,6 +64,7 @@ for _plg_dir in ('/usr/local/bin', str(Path(__file__).resolve().parents[1] / 'sy
     if os.path.isdir(_plg_dir) and _plg_dir not in sys.path:
         sys.path.insert(0, _plg_dir)
 import thinksmart_muse_rooms as _rooms
+import thinksmart_voice_settings as _voices
 try:
     import thinksmart_plugins as _ts_plugins
 except Exception:
@@ -2356,28 +2357,8 @@ def _nezha_state(h) -> tuple[str, str]:
     return ('empty' if h.get('connected') else 'wait'), ''
 
 
-def _monitor_public_settings(cfg):
-    out = {}
-    if isinstance(cfg, dict) and cfg.get('monitor_source') in ('nezha', 'kuma', 'both'):
-        out['monitor_source'] = cfg['monitor_source']
-    kuma = cfg.get('kuma') if isinstance(cfg, dict) else None
-    if isinstance(kuma, dict):
-        out.update({
-            'monitor_source': cfg.get('monitor_source', 'nezha'),
-            'kuma_url': kuma.get('url', ''),
-            'kuma_kind': kuma.get('kind', 'public'),
-            'kuma_key_saved': bool(kuma.get('key')),
-        })
-    return out
-
-
-def _kuma_settings(data, cfg):
-    from thinksmart_kuma import configure, KumaError
-    try:
-        return configure({'kind': data.get('kuma_kind'), 'url': data.get('kuma_url'),
-                          'key': data.get('kuma_key')}, cfg.get('kuma'))
-    except KumaError as exc:
-        raise ApiError(str(exc)) from None
+import thinksmart_monitor_sources as _mon_sources
+_monitor_public_settings = _mon_sources._monitor_public_settings
 
 
 def check_safe_url(
@@ -3530,15 +3511,14 @@ class Admin:
     async def asset(self, request):
         name = request.match_info['name']
         types = {'favicon.svg': 'image/svg+xml', 'icon.png': 'image/png', 'remote-mi-2.webp': 'image/webp'}
-        # Claude 12-16：主题商店的预览图（设备上真实拍的桌面截图，演示数据），只认这一种文件名
-        ctype = types.get(name) or ('image/webp' if THEME_SHOT_RE.fullmatch(name) else '')
+        ctype = 'application/javascript' if name.endswith('.js') else types.get(name) or ('image/webp' if THEME_SHOT_RE.fullmatch(name) else '')
         if not ctype:
             raise web.HTTPNotFound()
         try:
             data, etag = self._read_ui(name)
         except OSError:
             raise web.HTTPNotFound()
-        hdrs = {'Cache-Control': 'max-age=86400', 'ETag': etag, 'X-Content-Type-Options': 'nosniff'}
+        hdrs = {'Cache-Control': 'no-cache' if name.endswith('.js') else 'max-age=86400', 'ETag': etag, 'X-Content-Type-Options': 'nosniff'}
         if etag_matches(request.headers.get('If-None-Match'), etag):
             return web.Response(status=304, headers=hdrs)
         return web.Response(body=data, content_type=ctype, headers=hdrs)
@@ -3727,18 +3707,8 @@ class Admin:
         url = HOME_API + '/api/home/market/' + ('search' if seeking else 'settings')
         params = {k: request.query[k][:900] for k in ('q', 'brief') if k in request.query}
         headers = {'X-TS-Internal': '1'}
-        if body and body.get('action') == 'saver':
-            if body.get('style') not in ('market', 'flip') or type(body.get('enabled')) is not bool:
-                raise ApiError('请选择有效的屏保', 400)
-            url, params = CLIENT_API + '/api/screensaver', None
-            body = {'style': body['style'], 'enabled': body['enabled']}
-            headers = {'Host': '127.0.0.1:8090'}
-        elif body and body.get('action') == 'preview_saver':
-            if _ts_plugins is not None and not _ts_plugins.is_plugin_enabled('market'):
-                raise ApiError('请先启用金融行情', 409)
-            url, params = CLIENT_API + '/api/screensaver/preview', None
-            body = {'style': 'market'}
-            headers = {'Host': '127.0.0.1:8090'}
+        if body and body.get('action') in ('saver', 'preview_saver'):
+            raise ApiError('行情屏保已移除，请刷新页面', 400)
         try:
             async with self.sess.request(
                 'POST' if body is not None else 'GET', url, headers=headers, json=body, params=params,
@@ -3759,8 +3729,6 @@ class Admin:
                         else (502 if resp.status >= 500 else 400)
                     )
                     raise ApiError(data.get('error') or '行情操作失败', err_status)
-            if 'screensaver' not in data and not seeking and not (params or {}).get('brief'):
-                data['screensaver'] = await self._fetch_client_screensaver()
         except ApiError:
             raise
         except asyncio.TimeoutError:
@@ -4063,16 +4031,11 @@ class Admin:
         cc = read_json(CLIENT_CFG, {})
         sv_cfg = cc.get('screensaver') if isinstance(cc, dict) else None
         if isinstance(sv_cfg, dict):
-            style = str(sv_cfg.get('style') or 'flip')
+            sv_cfg = stored_rule(normalize_screensaver, sv_cfg)
+            style = sv_cfg['style']
             if style == 'photo' and not _photos_plugin_enabled():
                 style = 'flip'
-            elif style in ('market', 'muse') and _ts_plugins is not None:
-                try:
-                    if not _ts_plugins.is_plugin_enabled(style):
-                        style = 'flip'
-                except Exception:
-                    pass
-            return {**stored_rule(normalize_screensaver, sv_cfg), 'style': style}
+            return {**sv_cfg, 'style': style}
         return {}
 
     async def get_photos(self, _request):
@@ -5818,14 +5781,6 @@ class Admin:
             oa_t = ttss.get('OpenAITTS') if isinstance(ttss.get('OpenAITTS'), dict) else {}
             hs_set, hs_hint = mask_secret(hs_t.get('access_token'))
             cs_set, cs_hint = mask_secret(cs_t.get('access_token'))
-            oa_set, oa_hint = mask_secret(oa_t.get('api_key'))
-            try:
-                oa_spd = round(max(0.5, min(2.0, float(oa_t.get('speed') if oa_t.get('speed') is not None else 1.0))), 2)
-            except (TypeError, ValueError):
-                oa_spd = 1.0
-            oa_fmt = clean_text_val(oa_t.get('format')).lower()
-            if oa_fmt not in ('pcm', 'wav', 'mp3'):
-                oa_fmt = 'mp3'
             try:
                 prebuf = max(0, min(60, int(merged.get('tts_audio_prebuffer_count') if merged.get('tts_audio_prebuffer_count') is not None else 30)))
             except (TypeError, ValueError):
@@ -5979,17 +5934,8 @@ class Admin:
                         'token_set': cs_set,
                         'token_hint': cs_hint,
                     },
-                    'openai_tts': {
-                        'api_url': clean_text_val(oa_t.get('api_url')) or 'https://api.openai.com/v1/audio/speech',
-                        'model': clean_text_val(oa_t.get('model')) or 'tts-1',
-                        'voice': clean_text_val(oa_t.get('voice')) or 'alloy',
-                        'format': oa_fmt,
-                        'speed': oa_spd,
-                        'key_set': oa_set,
-                        'key_hint': oa_hint,
-                        'models': ['Qwen3-TTS-12Hz-1.7B-Base-bf16', 'tts-1', 'tts-1-hd', 'gpt-4o-mini-tts'],
-                        'voices': ['xiaohe', 'alloy', 'nova', 'shimmer', 'echo', 'onyx'],
-                    },
+                    'openai_tts': _voices.openai_view(oa_t, clean_text_val, mask_secret),
+                    'doubao_v3': _voices.seed_view(ttss, db_a),
                 },
                 'asr': {
                     'selected': sel_asr,
@@ -6309,7 +6255,7 @@ class Admin:
                 'EdgeTTS': f'内置声音 · {edge_n}',
                 'HuoshanDoubleStreamTTSV2': '火山引擎',
                 'CosyVoiceSiliconflow': '硅基流动',
-                'OpenAITTS': 'OpenAI 兼容接口',
+                'OpenAITTS': 'OpenAI 兼容接口', 'DoubaoV3TTS': '豆包语音合成 3.0',
             }
             asr_map = {
                 'MacASR': f"自己的电脑 · {voice_out['asr']['mac']['model_name']}",
@@ -7594,7 +7540,7 @@ class Admin:
         vad_in = d.get('vad') if isinstance(d.get('vad'), dict) else None
         wk_in = d.get('wakeup') if isinstance(d.get('wakeup'), dict) else None
         tts_sel = str(tts_in.get('selected') or 'EdgeTTS').strip()
-        if tts_sel not in ('IndexStreamTTS', 'EdgeTTS', 'HuoshanDoubleStreamTTSV2', 'CosyVoiceSiliconflow', 'OpenAITTS'):
+        if tts_sel not in ('IndexStreamTTS', 'EdgeTTS', 'HuoshanDoubleStreamTTSV2', 'CosyVoiceSiliconflow', 'OpenAITTS', 'DoubaoV3TTS'):
             raise ApiError('不支持这个语音合成方案')
         asr_sel = str(asr_in.get('selected') or 'SherpaXASR').strip()
         if asr_sel not in ('MacASR', 'SherpaXASR', 'DoubaoStreamASRV2'):
@@ -7977,6 +7923,7 @@ class Admin:
                 ttss = merged.get('TTS') if isinstance(merged.get('TTS'), dict) else {}
                 asrs = merged.get('ASR') if isinstance(merged.get('ASR'), dict) else {}
                 prev_tts_sel = str((merged.get('selected_module') or {}).get('TTS') or '')
+                _voices.append_seed_ops(ops, ttss, asrs, tts_in, tts_sel, ApiError)
                 prev_tts_ent = json.dumps(ttss.get(prev_tts_sel) or {}, sort_keys=True, ensure_ascii=False)
                 if tts_kept:
                     if prev_tts_sel != tts_sel:
@@ -9022,10 +8969,10 @@ class Admin:
             return jok(note='已保存，马上生效', **(await self._full_settings()))
 
         source = d.get('monitor_source')
-        if source is not None and source not in ('nezha', 'kuma', 'both'):
+        if source is not None and source not in _mon_sources.MODES:
             raise ApiError('请选择监控数据源')
-        edit_host = source != 'kuma' and 'nezha_host' in d
-        edit_proxy = source != 'kuma' and 'nezha_proxy' in d
+        edit_host = source in (None, 'nezha', 'both') and 'nezha_host' in d
+        edit_proxy = source in (None, 'nezha', 'both') and 'nezha_proxy' in d
         if source is None and not (edit_host or edit_proxy):
             raise ApiError('请指定要修改的监控设置')
         nz_host = _nezha_origin(d.get('nezha_host')) if edit_host else ''
@@ -9047,12 +8994,7 @@ class Admin:
         def _write():
             with self.cfg_lock:
                 mcfg = _monitor_config_for_write()
-                if source is not None:
-                    if source in ('kuma', 'both'):
-                        mcfg['kuma'] = _kuma_settings(d, mcfg)
-                    elif d.get('forget_kuma') is True:
-                        mcfg.pop('kuma', None)
-                    mcfg['monitor_source'] = source
+                _mon_sources.update(mcfg, d, source, ApiError)
                 if edit_host and nz_host:
                     mcfg['nezha_host'] = nz_host
                 elif edit_host:
@@ -9955,17 +9897,13 @@ class Admin:
         d = await json_body(request, 32768)
         kind = str(d.get('kind') or '').strip()
         t0 = time.monotonic()
-        if kind == 'kuma':
-            from thinksmart_kuma import fetch, KumaError
+        async def test_panel():
             mcfg = await asyncio.get_running_loop().run_in_executor(None, read_json, MONITOR_STATE / 'config.json', {})
-            cfg = _kuma_settings(d, mcfg if isinstance(mcfg, dict) else {})
-            try:
-                rows = await fetch(cfg)
-            except KumaError as exc:
-                raise ApiError(str(exc), 502) from None
-            ms = round((time.monotonic() - t0) * 1000)
-            up = sum(r['status'] == 1 for r in rows)
-            return jok(ms=ms, message=f'连接成功，{len(rows)} 个服务中 {up} 个正常 · {ms} ms')
+            return await _mon_sources.test_source(kind, d, mcfg if isinstance(mcfg, dict) else {}, t0, ApiError, jok)
+        if kind == 'kuma':
+            return await test_panel()
+        if kind == 'cf':
+            return await test_panel()
         if kind == 'nezha':
             return await self._test_nezha(d, t0)
         merged, _ = await asyncio.get_running_loop().run_in_executor(None, load_hub_configs)
@@ -10807,6 +10745,8 @@ class Admin:
             if not txt:
                 txt = '你好，我是家里的小智语音助手，现在声音正常。'
             sel = str(d.get('selected') or 'EdgeTTS').strip()
+            if sel == 'DoubaoV3TTS':
+                return jok(**await _voices.preview(merged, d, txt, t0, ApiError))
             if sel == 'IndexStreamTTS':
                 idx_c = ((merged.get('TTS') or {}).get('IndexStreamTTS')) or {}
                 a_url = check_safe_url(d.get('api_url') or clean_text_val(idx_c.get('api_url')), '克隆 TTS 地址')
@@ -11022,7 +10962,7 @@ _SANITIZE_KEYS = frozenset({
     'cookie', 'cookies', 'cookies_str', 'uin', 'user_profile', 'userid', 'user_id', 'nickname', 'avatarurl', 'avatar', 'vip_type',
     'musickey', 'pskey', 'p_skey', 'qm_keyst',
     'psrf_qqrefresh_token', 'psrf_qqopenid', 'x-api-key',
-    'mobile_entry_url', 'vps_url', 'wan_url', 'nezha_host', 'kuma', 'monitor_source',
+    'mobile_entry_url', 'vps_url', 'wan_url', 'nezha_host', 'kuma', 'monitor_source', 'cf_monitor',
 })
 _BACKUP_MUSE_HOST_KEY_ARC_RE = re.compile(r'^client/muse_ops_keys/host_([a-zA-Z0-9][a-zA-Z0-9._-]{0,31})\.key$')
 _BACKUP_URL_CREDS_RE = re.compile(r'((?:https?|wss?)://)[^/\s@]+@([^\s/\'"<>)\]]+)', re.I)
@@ -11745,7 +11685,7 @@ def restore_backup_archive(raw_bytes: bytes, preserve_secrets: bool = True, lock
             if arc == 'monitor/config.json' and isinstance(parsed, dict):
                 if len(json.dumps(parsed, ensure_ascii=False).encode('utf-8')) > 16384:
                     raise ApiError('备份中的监控配置过大（超过 16 KB）', 400)
-                if 'monitor_source' in parsed and parsed['monitor_source'] not in ('nezha', 'kuma', 'both'):
+                if 'monitor_source' in parsed and parsed['monitor_source'] not in _mon_sources.MODES:
                     raise ApiError('备份中的 monitor_source 无效', 400)
                 if 'nezha_host' in parsed and parsed['nezha_host'] is not None:
                     nz_h = _nezha_origin(parsed['nezha_host'])
@@ -11781,8 +11721,14 @@ def restore_backup_archive(raw_bytes: bytes, preserve_secrets: bool = True, lock
                     except _KumaErr as exc:
                         raise ApiError(f'备份中的 Uptime Kuma 配置无效：{exc}', 400) from None
                     json_dirty = True
-                elif parsed.get('monitor_source') in ('kuma', 'both'):
-                    parsed['monitor_source'] = 'nezha'
+                elif parsed.get('monitor_source') in ('kuma', 'both', 'cf_kuma'):
+                    parsed['monitor_source'] = 'cf' if parsed['monitor_source'] == 'cf_kuma' else 'nezha'
+                if 'cf_monitor' in parsed or parsed.get('monitor_source') in _mon_sources.CF_MODES:
+                    from thinksmart_cfsm import configure as _cf_configure, CFError
+                    try:
+                        parsed['cf_monitor'] = _cf_configure(parsed.get('cf_monitor'))
+                    except CFError as exc:
+                        raise ApiError(str(exc), 400) from None
                     json_dirty = True
             if arc == 'admin/wan_access.json' and isinstance(parsed, dict) and parsed.get('enabled'):
                 if not eff_auth_active:
@@ -13539,7 +13485,7 @@ def make_app(admin: Admin) -> web.Application:
     r = app.router
     r.add_get('/admin', admin.redirect_slash)
     r.add_get('/admin/', admin.page)
-    r.add_get(r'/admin/{name:favicon\.svg|icon\.png|remote-mi-2\.webp|theme-[a-z0-9_-]+\.webp}', admin.asset)
+    r.add_get(r'/admin/{name:voice_settings\.js|monitor_settings\.js|didi_admin\.js|favicon\.svg|icon\.png|remote-mi-2\.webp|theme-[a-z0-9_-]+\.webp}', admin.asset)
     r.add_get('/admin/api/session', admin.session)
     r.add_post('/admin/api/login', admin.login)
     r.add_post('/admin/api/logout', admin.logout)
@@ -13634,7 +13580,8 @@ def make_app(admin: Admin) -> web.Application:
     r.add_post('/admin/api/muse/ops/lan/toggle', admin.muse_ops_lan_toggle)
     r.add_post('/admin/api/muse/ops/lan/test', admin.muse_ops_lan_test)
     r.add_post('/admin/api/muse/ops/audit/clear', admin.muse_ops_audit_clear)
-    # Compact optional module imports above; keep net file size shrink-only.
+    from thinksmart_didi import register_admin
+    register_admin(app, HOME_STATE, json_body, ApiError)
     r.add_get('/admin/api/backup/info', admin.backup_info_ep); r.add_get('/admin/api/backup/export', admin.backup_export_ep); r.add_post('/admin/api/backup/import', admin.backup_import_ep)
     r.add_get('/admin/api/chat/history', admin.get_chat_history); r.add_post('/admin/api/chat/clear', admin.clear_chat_history)
     r.add_get('/admin/api/timezones', admin.get_timezones); r.add_get('/admin/api/screen-log', admin.get_screen_log)

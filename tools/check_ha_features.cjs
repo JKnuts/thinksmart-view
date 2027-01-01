@@ -60,8 +60,9 @@ module.exports=async function checkHaFeatures(browser,openPage) {
       const x=req.postDataJSON(); reads.push(x);
       assert.equal(req.headers()['x-ts-ha-view'],'1');
       if (x.kind==='areas') return {json:{ok:true,areas:{room_a:'书房',room_b:'客厅'}}};
+      if (x.kind==='video'||x.kind==='mjpeg') return {status:502,json:{error:'无视频流'}};
       if (x.kind==='camera') return {contentType:'image/png',
-        body:Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+sHiQAAAAASUVORK5CYII=','base64')};
+        body:Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=','base64')};
       const end=1774000000, start=end-x.hours*3600;
       return {json:{ok:true,start,end,min:38,max:42.8,delta:4.8,points:Array.from({length:65},
         (_,i)=>[start+(end-start)*i/64,38+i*0.06+(i>=14?0.5:0)+(i>=39?0.46:0)])}};
@@ -207,8 +208,57 @@ module.exports=async function checkHaFeatures(browser,openPage) {
     assert.equal(reads.filter(x=>x.kind==='camera').length,0);
     await tap('[data-view=camera]');
     await el('.hf-result img').waitFor();
+    assert.equal(await el('.hf-result img').evaluate(x=>x.naturalWidth),1);
+    assert.match(await el('.hf-mode').textContent(),/快照/);
+    assert.deepEqual(reads.filter(r=>r.entity_id==='camera.cam').map(r=>r.kind).slice(-2),['mjpeg','camera']);
+    await tap('[data-cam-full]');
+    assert(await el('#hcSheet.hf-full').isVisible());
+    await tap('[data-cam-full]');
+    assert.equal(await el('.hf-full').count(),0);
     await close();
     assert.equal(await el('.hf-result img').count(),0);
+    // Split both the length and payload. Leave the stream pending, then verify close and reopen.
+    await p.evaluate(()=>{
+      const original=window.fetch, canvas=document.createElement('canvas');
+      canvas.width=16;canvas.height=9;
+      const b=Uint8Array.from(atob(canvas.toDataURL('image/jpeg').split(',')[1]),c=>c.charCodeAt(0));
+      const length=new Uint8Array(4);
+      new DataView(length.buffer).setUint32(0,b.length);
+      const probe=window.cameraProbe={cancelled:0,starts:[],stops:[],restore(){window.fetch=original;}};
+      window.fetch=async (path,opts)=>{
+        if (path!=='/api/home/ha/inspect') return original(path,opts);
+        const data=JSON.parse(opts.body);
+        if (data.kind==='video') return new Response(null,{status:502});
+        if (data.kind==='stop_video') {
+          probe.stops.push(data.preview);
+          return new Response(null,{status:204});
+        }
+        if (data.kind!=='mjpeg') return original(path,opts);
+        probe.starts.push(data.preview);
+        const stream=new ReadableStream({
+          start(c){for(const part of [length.slice(0,2),length.slice(2),b.slice(0,7),b.slice(7)]) c.enqueue(part);},
+          cancel(){probe.cancelled++;}
+        });
+        return new Response(stream,{headers:{'Content-Type':'application/x-ts-jpeg'}});
+      };
+    });
+    for (let i=1;i<=2;i++) {
+      await detail('camera.cam');
+      await tap('[data-view=camera]');
+      await el('.hf-result img').waitFor();
+      assert.equal(await el('.hf-result img').evaluate(x=>x.naturalWidth),16);
+      assert.match(await el('.hf-mode').textContent(),/兼容预览/);
+      await close();
+      await p.waitForFunction(n=>window.cameraProbe.cancelled===n,i);
+    }
+    const probe=await p.evaluate(()=>{
+      const x=window.cameraProbe;
+      x.restore();
+      delete window.cameraProbe;
+      return {starts:x.starts,stops:x.stops};
+    });
+    assert.equal(new Set(probe.starts).size,2);
+    assert.deepEqual(probe.stops,probe.starts);
     await next();
     await detail('light.strip');
     await shot('多路灯光');

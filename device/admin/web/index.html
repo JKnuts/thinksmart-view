@@ -1360,6 +1360,7 @@ html[data-spectrum] body :is(.nav-item.on,.seg button.on,.tabs .on,.btn.tint,.ch
 </head>
 <body>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-taxi" viewBox="0 0 24 24"><path d="M3 11l2-6h14l2 6v8H3zM3 11h18M6 15h2m8 0h2M9 5V3h6v2M5 19v2m14-2v2"/></symbol>
   <symbol id="i-house" viewBox="0 0 24 24"><path d="M4 11l8-7 8 7v9H4zM10 20v-6h4v6"/></symbol>
   <symbol id="i-market" viewBox="0 0 24 24"><path d="M3 20h18M3 16l6-7 4 4 8-9m-6 0h6v6"/></symbol>
   <symbol id="i-grid" viewBox="0 0 24 24"><rect x="3.5" y="3.5" width="7" height="7" rx="2"/><rect x="13.5" y="3.5" width="7" height="7" rx="2"/><rect x="3.5" y="13.5" width="7" height="7" rx="2"/><rect x="13.5" y="13.5" width="7" height="7" rx="2"/></symbol>
@@ -1488,10 +1489,6 @@ html[data-spectrum] body :is(.nav-item.on,.seg button.on,.tabs .on,.btn.tint,.ch
                 <label class="mk-field">刷新间隔<select class="sel" id="mkRefresh"><option value="0">自动（推荐）</option><option value="3">3 秒</option><option value="5">5 秒</option><option value="10">10 秒</option><option value="15">15 秒</option><option value="30">30 秒</option><option value="60">1 分钟</option><option value="120">2 分钟</option><option value="300">5 分钟</option></select></label>
                 <label class="mk-field">涨跌颜色<select class="sel" id="mkColor"><option value="red">红涨绿跌</option><option value="green">绿涨红跌</option></select></label>
                 <p class="mk-hint">自动刷新跟着市场走：开盘时约 3 秒，汇率、金银和海外指数按来源放慢，休市和屏保时更慢。</p>
-              </div>
-              <div class="card">
-                <div class="card-hd"><h2>行情屏保</h2><div class="mk-acts"><button type="button" class="btn sm ghost" id="mkSaverPreview">预览大屏</button><button type="button" class="btn sm" id="mkSaver">设为屏保</button></div></div>
-                <div class="mk-hint" id="mkSaverInfo"></div>
               </div>
               <div class="card">
                 <div class="card-hd"><h2>数据来源</h2><button type="button" class="btn sm" id="mkTest">检测全部来源</button></div>
@@ -3469,12 +3466,40 @@ html[data-spectrum] body :is(.nav-item.on,.seg button.on,.tabs .on,.btn.tint,.ch
                 <label class="field">看板数据源
                   <select class="sel" id="monSource">
                     <option value="nezha">哪吒监控</option>
+                    <option value="cf">CF-Server-Monitor</option>
                     <option value="kuma">Uptime Kuma</option>
                     <option value="both">哪吒 + Uptime Kuma</option>
+                    <option value="cf_kuma">CF-Server-Monitor + Uptime Kuma</option>
                   </select>
                 </label>
                 <div class="note" id="monNote"></div>
+                <label class="sw-row" id="cfForgetBox" hidden><span>保存时删除 CF 地址和访问口令</span><input class="sw" type="checkbox" id="cfForget"></label>
                 <label class="sw-row" id="kmForgetBox" hidden><span>保存时删除 Kuma 地址和密钥</span><input class="sw" type="checkbox" id="kmForget"></label>
+              </div>
+              <div class="card" id="cfgCfCard" hidden>
+                <div class="card-hd"><h2>CF-Server-Monitor</h2><span class="pill acc" id="cfSrvPill"><i></i>只读</span></div>
+                <div class="cfg-grid">
+                  <label class="field">面板地址
+                    <input class="inp" type="url" id="cfHost" placeholder="https://monitor.example.com" spellcheck="false" autocomplete="off">
+                  </label>
+                  <div class="field">
+                    <label for="cfPassword">App 访问口令（选填）</label>
+                    <div class="sec-wrap">
+                      <input class="inp" type="password" id="cfPassword" autocomplete="new-password" spellcheck="false">
+                      <button class="sec-eye" type="button" data-eye="cfPassword" aria-label="显示或隐藏访问口令"><svg class="i s"><use href="#i-eye"/></svg></button>
+                    </div>
+                  </div>
+                  <label class="field">HTTP 代理（留空直连）
+                    <input class="inp" type="text" id="cfProxy" placeholder="http://127.0.0.1:7890" spellcheck="false">
+                  </label>
+                </div>
+                <label class="sw-row" id="cfClearBox" hidden><span>清除已保存的口令，改用公开访问</span><input class="sw" type="checkbox" id="cfClear"></label>
+                <div class="note warn" id="cfWhy" hidden></div>
+                <div class="note">只读取面板可见节点。受保护的面板请填写 App 访问口令，请勿填写管理密码或探针密钥。</div>
+                <div class="act-bar">
+                  <button class="btn sm tint" type="button" id="btnTestCF"><svg class="i s"><use href="#i-bolt"/></svg>测试连接</button>
+                  <span class="test-msg" id="resTestCF" role="status"></span>
+                </div>
               </div>
               <div class="card" id="cfgNzCard">
                 <div class="card-hd">
@@ -3559,7 +3584,7 @@ html[data-spectrum] body :is(.nav-item.on,.seg button.on,.tabs .on,.btn.tint,.ch
                 <p class="lead" id="devSaverSummary"></p>
                 <div class="sw-list" id="devSaverOptions">
                   <div class="sw-row"><label for="devSaverStyle">屏保样式</label>
-                    <select class="sel" id="devSaverStyle"><option value="classic">大时钟</option><option value="flip">翻页时钟</option><option value="photo">电子相框</option><option value="muse">Muse 桌面</option><option value="market">行情看板</option><option value="black">纯黑</option></select>
+                    <select class="sel" id="devSaverStyle"><option value="classic">大时钟</option><option value="flip">翻页时钟</option><option value="photo">电子相框</option><option value="black">纯黑</option></select>
                   </div>
                   <div class="sw-row"><label for="devSaverMin">空闲后显示</label>
                     <select class="sel" id="devSaverMin"><option value="1">1 分钟</option><option value="2">2 分钟</option><option value="3">3 分钟</option><option value="5">5 分钟</option><option value="10">10 分钟</option></select>
@@ -4189,6 +4214,7 @@ const tsBubble = (() => {
 <div class="shade" id="shade" hidden><div class="sheet" id="sheet" role="dialog" aria-modal="true"></div></div>
 <audio id="pvAudio" preload="none"></audio>
 
+<script src="./voice_settings.js"></script>
 <script>
 'use strict';
 const $ = id => document.getElementById(id);
@@ -4209,7 +4235,7 @@ const VIEWS = [   // s = 手机导航上的短名字
   { id: 'cfg', t: '设置', s: '设置', i: 'gear' },
 ];
 const SUBS = {
-  market: '自选行情、数据源与屏保',
+  market: '自选行情、数据源与走势',
   'remote-mic': '遥控器配对和按键',
   muse: 'Meta 的云端助手',
   call: '看家里、监听、通话', msg: '闹钟提醒和家庭留言', cd: '生日、考试、纪念日',
@@ -6348,10 +6374,11 @@ function cfgRowValue(id) {
       const msrc = ex.monitor_source || 'nezha';
       if (ex.nezha_state === 'off') return ['监控未运行', true];
       if (msrc !== 'kuma' && ex.nezha_state === 'down') return ['连不上', true];
-      if (msrc !== 'nezha' && ex.kuma_down > 0) return [`${ex.kuma_down} 项异常`, true];
-      if (msrc !== 'nezha' && ex.kuma_configured && ex.kuma_stale) return ['Kuma 待更新', true];
+      if (msrc !== 'nezha' && msrc !== 'cf' && ex.kuma_down > 0) return [`${ex.kuma_down} 项异常`, true];
+      if (msrc !== 'nezha' && msrc !== 'cf' && ex.kuma_configured && ex.kuma_stale) return ['Kuma 待更新', true];
       return [msrc === 'kuma' ? (ex.kuma_total ? `Kuma ${ex.kuma_total} 项` : 'Uptime Kuma')
         : msrc === 'both' ? '哪吒 + Kuma'
+        : msrc === 'cf_kuma' ? 'CF + Kuma' : msrc === 'cf' ? 'CF · ' + (ex.nezha_servers || 0) + ' 台'
         : ex.nezha_servers ? `${ex.nezha_servers} 台`
         : ex.nezha_state === 'unset' ? '没设置' : ''];
     }
@@ -6406,6 +6433,7 @@ $('cfgBack').addEventListener('click', () => {
 });
 /* 打开设置里的一页；page 为空是手机上的列表 */
 function openCfgPage(page, force) {
+  if (page === 'monitor' && loggedIn) loadMonitorForm();
   const prev = cfgUi.page;
   if (prev === page && !force) return;
   cfgUi.page = page;
@@ -6471,7 +6499,7 @@ const FIND_WORDS = {
   'cfg-music': 'QQ 会员 扫码 二维码 微信 歌单 收藏 我喜欢 歌词 音质 无损 电台',
   'cfg-study': '坐姿 专注 摄像头 看图 孩子',
   'cfg-tutor': '作业 题目 拍题 摄像头 难题',
-  'cfg-monitor': '哪吒 Nezha Uptime Kuma 探针 掉线',
+  'cfg-monitor': '哪吒 Nezha CF-Server-Monitor Uptime Kuma 探针 掉线',
   'cfg-ha': 'HomeAssistant HA 家居设备 灯光 空调 访问令牌 智能开关 实体 发现设备',
   'cfg-screen': '亮度 自动亮度 音量 静音 声音 屏保 自动息屏 指定时段 熄屏 闹钟 铃声 AirPlay 投屏 蓝牙 时间 时区',
   'cfg-features': '插件 模块 关闭功能 打开功能 隐藏',
@@ -6488,7 +6516,7 @@ const FIND_SCREEN = [   // 只在大屏上能改的：说清楚去哪里
   ['Wi-Fi', '网络', '无线网 WLAN 网络 联网 连网 没网 断网 上不了网 路由器'], ['屏幕方向', '显示', '横屏 竖屏 旋转 转屏 倒了 反了 歪了'],
   ['深色和浅色', '显示', '外观 暗色 夜间模式 白天'], ['关机', '系统', '断电'],
 ];
-const FIND_PLUG = { schedule: '课表 排课', checkins: '药 服药 打卡', dict: '查单词 背单词 翻译', fx: '换钱 美元', sleep: '白噪音 雨声 睡觉', calc: '算数', alarms: '起床' };   // 功能开关里的那几行
+const FIND_PLUG = { didi: '出行 叫车 MCP 常用地址', schedule: '课表 排课', checkins: '药 服药 打卡', dict: '查单词 背单词 翻译', fx: '换钱 美元', sleep: '白噪音 雨声 睡觉', calc: '算数', alarms: '起床' };   // 功能开关里的那几行
 const FIND_NAS = { subsonic: 'Subsonic 群晖', fnmusic: 'fnOS', smb: 'NAS Samba 群晖 威联通' };
 const FIND_ASK = /^(?:我们?|你)?(?:想要?|要)|帮我|给我|不想要?|不要|能不能|可不可以|怎么样|怎么办|怎样|怎么|如何|为什么|什么|在哪里|在哪儿|在哪|哪里|哪儿|哪个|查询|查看|查找|设置|修改|更改|更换|调整|调节|打开|关闭|关掉|开启|老是|总是|连不上|打不开|放不了|用不了|不能用|不好用|不显示|不更新|不响|没声音|没画面|没反应|掉线|过期|失效|坏了|不对|不准|太[快慢吵响]/g;
 const FIND_EDGE = /^[把让给改换调弄看查找开关用个我你它]+|[把让给改换调弄看查找开关用个我你它]+$/g;
@@ -7337,7 +7365,7 @@ function selectTtsMode(mode) {
   if (cfgUi.pvPlaying || cfgUi.pvPendingPlay || cfgUi.pvLoading) stopPreview();
   cfgUi.tts = mode;
   $('ttsModeGrid').querySelectorAll('[data-tts]').forEach(b => b.classList.toggle('on', b.dataset.tts === mode));
-  for (const m of ['IndexStreamTTS', 'EdgeTTS', 'OpenAITTS']) {
+  for (const m of ['IndexStreamTTS', 'EdgeTTS', 'OpenAITTS', 'DoubaoV3TTS']) {
     const box = $('ttsBox-' + m);
     if (box) box.hidden = m !== mode;
   }
@@ -7825,14 +7853,8 @@ function renderSettings(j, keep) {
   const oaVoi = oa.voice || 'alloy';
   $('ttsOaModel').value = oaMod;
   $('ttsOaVoice').value = oaVoi;
-  const oaMods = oa.models || ['Qwen3-TTS-12Hz-1.7B-Base-bf16', 'tts-1', 'tts-1-hd', 'gpt-4o-mini-tts'];
-  $('ttsOaModelChips').innerHTML = oaMods.map(m =>
-    `<button type="button" class="chip${m === oaMod ? ' on' : ''}" data-oamchip="${esc(m)}">${esc(m)}</button>`
-  ).join('');
-  const oaVois = oa.voices || ['xiaohe', 'alloy', 'nova', 'shimmer', 'echo', 'onyx'];
-  $('ttsOaVoiceChips').innerHTML = oaVois.map(v =>
-    `<button type="button" class="chip${v === oaVoi ? ' on' : ''}" data-oavchip="${esc(v)}">${esc(v)}</button>`
-  ).join('');
+  voiceForms.openai(oa, oaMod, oaVoi);
+  voiceForms.fill(tts.doubao_v3 || {});
   setSel('ttsOaFormat', oa.format || 'mp3');
   $('ttsOaSpeed').value = oa.speed != null ? oa.speed : 1;
   setSecretHint('ttsOaKey', oa.key_set, oa.key_hint, '官方接口要填，自己搭的可以留空');
@@ -7841,6 +7863,7 @@ function renderSettings(j, keep) {
     EdgeTTS: true,
     HuoshanDoubleStreamTTSV2: !!(hs.appid && hs.token_set),
     CosyVoiceSiliconflow: !!sf.token_set,
+    DoubaoV3TTS: !!tts.doubao_v3?.key_set,
     OpenAITTS: !!(oa.key_set || (oa.api_url && !oa.api_url.includes('api.openai.com'))),
   };
   $('ttsModeGrid').querySelectorAll('[data-tts]').forEach(b => {
@@ -7848,7 +7871,7 @@ function renderSettings(j, keep) {
     if (dot) dot.className = ttsReady[b.dataset.tts] ? 'ok' : '';
   });
   $('ttsCurPill').innerHTML = `<i></i>${esc(j.summary && j.summary.tts_label || tts.selected)}`;
-  const uiTts = ['IndexStreamTTS', 'EdgeTTS', 'OpenAITTS', 'HuoshanDoubleStreamTTSV2', 'CosyVoiceSiliconflow'].includes(tts.selected) ? tts.selected : 'EdgeTTS';
+  const uiTts = ['IndexStreamTTS', 'EdgeTTS', 'OpenAITTS', 'DoubaoV3TTS', 'HuoshanDoubleStreamTTSV2', 'CosyVoiceSiliconflow'].includes(tts.selected) ? tts.selected : 'EdgeTTS';
   selectTtsMode(uiTts);
 
   const dRes = asr.doubao_resources || [];
@@ -8254,46 +8277,7 @@ function renderSettings(j, keep) {
   }
 
   const ex = j.extra || {};
-  const [nzCls, nzTxt] = { ok: ['ok', ex.nezha_servers + ' 台服务器'], down: ['warn', '连不上'], empty: ['warn', '没有服务器'],
-    wait: ['acc', '正在连接'], unset: ['', '还没填地址'] }[ex.nezha_state] || ['', '监控没有运行'];
-  $('nzSrvPill').className = 'pill ' + nzCls;
-  $('nzSrvPill').innerHTML = `<i></i>${nzTxt}`;
-  $('nzWhy').textContent = ex.nezha_state === 'down' ? `现在拿不到数据。${ex.nezha_reason || '连不上面板'}。`
-    : ex.nezha_state === 'empty' ? '面板连上了，但没有看到服务器。到哪吒面板看一下，是不是都设成了「对游客隐藏」。' : '';
-  $('nzWhy').hidden = !$('nzWhy').textContent;
-  const kmPill = $('kmSrvPill'), kmWhy = $('kmWhy');
-  if (kmPill) {
-    let kCls = 'acc', kTxt = '只读', kErr = '';
-    if (ex.nezha_state === 'off') { kCls = ''; kTxt = '监控未运行'; }
-    else if (ex.kuma_configured) {
-      if (ex.kuma_stale) { kCls = 'warn'; kTxt = '待更新'; kErr = ex.kuma_error ? `Kuma 同步失败：${ex.kuma_error}` : 'Kuma 数据暂未刷新'; }
-      else if (ex.kuma_down > 0) { kCls = 'bad'; kTxt = `${ex.kuma_down} 项异常 / ${ex.kuma_total || 0}`; }
-      else if (ex.kuma_total > 0) { kCls = 'ok'; kTxt = `${ex.kuma_total} 项正常`; }
-      else { kCls = 'acc'; kTxt = '正在同步'; }
-    } else if (ex.kuma_url) { kCls = 'acc'; kTxt = '已保存'; }
-    kmPill.className = 'pill ' + kCls;
-    kmPill.innerHTML = `<i></i>${esc(kTxt)}`;
-    if (kmWhy) { kmWhy.textContent = kErr; kmWhy.hidden = !kErr; }
-  }
-  if (!keep.has('nezha')) {
-  if ($('kmUrl').value !== (ex.kuma_url || '') || $('kmKind').value !== (ex.kuma_kind || 'public')
-      || $('monSource').value !== (ex.monitor_source || 'nezha') || $('kmKey').value) clearKumaTest();
-  $('monSource').value = ex.monitor_source || 'nezha';
-  $('kmKind').value = ex.kuma_kind || 'public';
-  $('kmUrl').value = ex.kuma_url || '';
-  $('kmUrl').dataset.saved = ex.kuma_url || '';
-  delete $('kmUrl').dataset.public;
-  $('kmKey').value = '';
-  $('kmKey').type = 'password';
-  $('kmKey').dataset.saved = ex.kuma_key_saved ? '1' : '';
-  $('kmKey').placeholder = ex.kuma_key_saved ? '已保存，原地址留空沿用' : '填写指标接口的 API Key';
-  $('kmForget').checked = false;
-  $('kmForgetBox').dataset.saved = ex.kuma_url ? '1' : '';
-  syncMonitorForm();
-  $('nzHost').value = /^https?:\/\/(nezha\.)?example\.com$/.test(ex.nezha_host || '') ? '' : ex.nezha_host || '';
-  $('nzProxy').value = ex.nezha_proxy != null ? ex.nezha_proxy : 'http://127.0.0.1:7890';
-  for (const id of ['nzHost','nzProxy']) $(id).dataset.original = $(id).value;
-  }
+  if (window.paintMonitorForm) paintMonitorForm(ex, keep);
   const qq = ex.qqmusic || {};
   const qp = $('qqStatePill'), qn = $('qqStateNote');
   if (!keep.has('qqmusic')) {
@@ -8587,6 +8571,7 @@ function buildVoicePayload() {
   return {
     tts: {
       selected: cfgUi.tts,
+      doubao_v3: voiceForms.draft(cfgUi.tts === 'DoubaoV3TTS'),
       index_stream: { api_url: $('ttsIdxUrl').value.trim(), voice: $('ttsIdxVoice').value.trim() },
       edge: {
         voice: $('ttsEdgeVoice').value,
@@ -8743,7 +8728,7 @@ function fillIdleForm(p,s) {
   if (sv) {
     $('devSaverStyle').value = s.style || 'flip';
     for (const option of $('devSaverStyle').options) {
-      const plugin = {photo:'photos',muse:'muse',market:'market'}[option.value];
+      const plugin = option.value === 'photo' && 'photos';
       option.disabled = !!plugin && !adminPluginOn(plugin);
       option.hidden = option.disabled && !option.selected;
     }
@@ -8784,73 +8769,35 @@ function buildDevicePayload() {
   }
   return out;
 }
-function syncMonitorForm() {
-  const mode = $('monSource').value, priv = $('kmKind').value === 'metrics';
-  $('cfgNzCard').hidden = mode === 'kuma';
-  $('cfgKumaCard').hidden = mode === 'nezha';
-  $('kmForgetBox').hidden = mode !== 'nezha' || !$('kmForgetBox').dataset.saved;
-  $('monNote').textContent = mode === 'both' ? '默认显示哪吒。点击顶栏切换，或左右滑动查看服务。'
-    : mode === 'kuma' ? '只读取 Kuma，不连接哪吒。原有哪吒设置会保留。' : '显示每台服务器的负载、流量和到期时间。';
-  $('kmKeyBox').hidden = !priv;
-  $('kmUrlLabel').textContent = priv ? 'Kuma 站点地址' : '公开状态页地址';
-  $('kmUrl').placeholder = priv ? 'https://kuma.example.com' : 'https://kuma.example.com/status/home';
-  $('kmHelp').textContent = priv
-    ? '使用 HTTPS 直连 /metrics。请在 Kuma 设置中生成 API Key。首次生成会停用指标接口原有的账号密码认证。更换地址需重新填写。'
-    : '只显示此页面公开的服务。粘贴含 /status/ 的完整链接，无需账号或密钥。';
+let nzFormRevision = 0, monitorLoading = false;
+function loadMonitorForm() {
+  if (monitorLoading || window.bindMonitorForm) return;
+  monitorLoading = true;
+  const box = $('cfgPage-monitor'), js = document.createElement('script');
+  box.inert = true;
+  js.src = './monitor_settings.js';
+  js.onerror = () => {
+    js.remove();
+    monitorLoading = false;
+    $('monNote').textContent = '监控设置加载失败，请重新打开本页。';
+  };
+  js.onload = () => {
+    if (!window.bindMonitorForm) return js.onerror();
+    bindMonitorForm();
+    if (loggedIn && cfgState) paintMonitorForm(cfgState.extra || {}, cfgDirty);
+    box.inert = false;
+    monitorLoading = false;
+  };
+  document.head.appendChild(js);
 }
-$('monSource').addEventListener('change', syncMonitorForm);
-$('kmKind').addEventListener('change', () => {
-  const address = $('kmUrl'), old = address.value.trim();
-  if ($('kmKind').value === 'metrics') {
-    address.dataset.public = old;
-    address.value = old.replace(/\/status\/[\w-]+\/?$/, '');
-  } else {
-    $('kmKey').value = '';
-    const prior = address.dataset.public || '';
-    if (prior && old === prior.replace(/\/status\/[\w-]+\/?$/, '')) address.value = prior;
-  }
-  syncMonitorForm();
+$('btnTestNezha').addEventListener('click', e => {
+  const rev = nzFormRevision;
+  return runLiveTest(e.currentTarget, 'resTestNezha', {
+    kind: 'nezha',
+    nezha_host: $('nzHost').value.trim(),
+    nezha_proxy: $('nzProxy').value.trim(),
+  }, 25000, () => rev === nzFormRevision);
 });
-$('kmUrl').addEventListener('input', () => {
-  const savedU = ($('kmUrl').dataset.saved || '').trim().replace(/\/+$/, '');
-  const curU = $('kmUrl').value.trim().replace(/\/+$/, '');
-  const keySaved = $('kmKey').dataset.saved === '1';
-  $('kmKey').placeholder = (keySaved && savedU && curU === savedU)
-    ? '已保存，原地址留空沿用'
-    : '地址变化后请填写新地址的 API Key';
-});
-let kmFormRevision = 0, nzFormRevision = 0;
-function clearKumaTest() {
-  kmFormRevision++;
-  setTestMsg('resTestKuma', '', '');
-}
-function clearNezhaTest() {
-  nzFormRevision++;
-  setTestMsg('resTestNezha', '', '');
-}
-for (const id of ['kmUrl','kmKind','kmKey','monSource']) {
-  $(id).addEventListener('input', clearKumaTest);
-  $(id).addEventListener('change', clearKumaTest);
-}
-for (const id of ['nzHost','nzProxy','monSource']) {
-  $(id).addEventListener('input', clearNezhaTest);
-  $(id).addEventListener('change', clearNezhaTest);
-}
-function kumaPayload() {
-  return { kuma_kind: $('kmKind').value, kuma_url: $('kmUrl').value.trim(),
-    kuma_key: $('kmKind').value === 'metrics' ? $('kmKey').value.trim() : '' };
-}
-function buildNezhaPayload() {
-  const mode = $('monSource').value;
-  const payload = {monitor_source: mode,
-    ...(mode === 'nezha' ? {forget_kuma: $('kmForget').checked} : kumaPayload())};
-  if (mode !== 'kuma') {
-    for (const [id, key] of [['nzHost','nezha_host'],['nzProxy','nezha_proxy']]) {
-      if ($(id).dataset.original !== $(id).value) payload[key] = $(id).value.trim();
-    }
-  }
-  return payload;
-}
 const buildQqPayload = () => ({
   action: 'qq_quality',
   quality_level: $('qqQualitySel').value,
@@ -8884,7 +8831,7 @@ const CFG_SAVE = [
   { g: 'apis', path: 'api/settings/apis', build: buildApisPayload, page: 'weather' },
   { g: 'study', path: 'api/settings/study', build: buildStudyPayload, page: 'study' },
   { g: 'device', path: 'api/settings/device', build: buildDevicePayload, page: 'screen' },
-  { g: 'nezha', path: 'api/settings/extra', build: buildNezhaPayload, page: 'monitor' },
+  { g: 'nezha', path: 'api/settings/extra', build: () => buildNezhaPayload(), page: 'monitor' },
   { g: 'qqmusic', path: 'api/settings/extra', build: buildQqPayload, page: 'music' },
   { g: 'failover', run: () => saveFailover(true), page: 'backup-line' },
 ];
@@ -8927,8 +8874,7 @@ function discardCfg() {
   qwJwtDirty = false;
   cfgUi.llmDrafts = {};
   cfgUi.clearSecrets = {};
-  clearKumaTest();
-  clearNezhaTest();
+  if (window.bindMonitorForm) { clearKumaTest(); clearNezhaTest(); clearCFTest(); }
   setTestMsg('resTestQw', '', '');
   setTestMsg('resQwJwt', '', '');
   $('qwAddCityInp').value = '';
@@ -9930,29 +9876,6 @@ if ($('btnTestStudyCloud')) $('btnTestStudyCloud').addEventListener('click', e =
   cloud_llm_entry: $('stCloudLlmEntry') ? $('stCloudLlmEntry').value : '',
 }, 36000));
 
-$('btnTestKuma').addEventListener('click', async e => {
-  const b = e.currentTarget, gen = _authGen, rev = kmFormRevision;
-  b.disabled = true;
-  setTestMsg('resTestKuma', '正在测试…', '');
-  try {
-    const j = await api('api/settings/test', { method: 'POST', json: { kind: 'kuma', ...kumaPayload() }, timeout: 16000 });
-    if (gen === _authGen && loggedIn && rev === kmFormRevision) setTestMsg('resTestKuma', '✓ ' + j.message, 'ok');
-  } catch (err) {
-    if (gen === _authGen && loggedIn && rev === kmFormRevision) setTestMsg('resTestKuma', '✕ ' + err.message, 'bad');
-  } finally {
-    b.disabled = false;
-  }
-});
-
-$('btnTestNezha').addEventListener('click', e => {
-  const rev = nzFormRevision;
-  return runLiveTest(e.currentTarget, 'resTestNezha', {
-    kind: 'nezha',
-    nezha_host: $('nzHost').value.trim(),
-    nezha_proxy: $('nzProxy').value.trim(),
-  }, 25000, () => rev === nzFormRevision);
-});
-
 function clearPendingTtsPv() {
   if (cfgUi.pvLoading) { stopPreview(); return; }
   if (cfgUi.pvPendingPlay) { cfgUi.pvPendingPlay = false; syncTtsPvBtn(''); }
@@ -10025,7 +9948,8 @@ $('btnPreviewTts').addEventListener('click', async e => {
     payload.volume = numOr('ttsEdgeVolume', 50);
     payload.rate = numOr('ttsEdgeRate', 0);
     payload.pitch = numOr('ttsEdgePitch', 0);
-  } else if (cfgUi.tts === 'OpenAITTS') {
+  } else if (cfgUi.tts === 'DoubaoV3TTS') Object.assign(payload, voiceForms.draft(true));
+  else if (cfgUi.tts === 'OpenAITTS') {
     payload.api_url = $('ttsOaUrl').value.trim();
     payload.model = $('ttsOaModel').value.trim();
     payload.voice = $('ttsOaVoice').value.trim();
@@ -10402,7 +10326,7 @@ function teardownBg() {
   loggedIn = false;
   cur = '';
   _authGen++;
-  window.tsHaAdmin?.reset();
+  window.tsHaAdmin?.reset(); $('didiPrefs')?.close();
   plgData = null; plgBusy = false;
   _depsSeq++;
   _clashSetupSeq++;
@@ -10567,11 +10491,10 @@ function forgetEdits() {
   cfgUi.llmDrafts = {};
   cfgUi.extraCities = [];
   renderExtraCities();
-  clearKumaTest();
-  clearNezhaTest();
+  if (window.bindMonitorForm) { clearKumaTest(); clearNezhaTest(); clearCFTest(); }
   setTestMsg('resTestQw', '', '');
   setTestMsg('resQwJwt', '', '');
-  for (const id of ['kmKey', 'kmUrl', 'nzHost', 'nzProxy', 'qwKey', 'qwHost', 'qwCity', 'qwAddCityInp', 'qwJwtSub', 'qwJwtKid', 'qwJwtIss', 'qwJwtPubKey']) $(id).value = '';
+  for (const id of ['kmKey', 'kmUrl', 'nzHost', 'nzProxy', 'cfHost', 'cfPassword', 'cfProxy', 'qwKey', 'qwHost', 'qwCity', 'qwAddCityInp', 'qwJwtSub', 'qwJwtKid', 'qwJwtIss', 'qwJwtPubKey']) $(id).value = '';
   $('kmForget').checked = false;
   document.querySelectorAll('[data-view="cfg"] input[type="password"], [data-view="cfg"] [data-eye]').forEach(el => {
     const target = el.matches('input') ? el : $(el.dataset.eye);
@@ -10709,7 +10632,7 @@ function renderPlugins(data) {
   const renderRow = it => {
     const notInst = it.kind === 'service' && it.installed === false;
     const on = !notInst && !!it.enabled && effFlags[it.id] !== false;
-    const down = it.kind === 'service' && on && it.active === false && it.id !== 'tutor' && it.id !== 'muse';   // 讲题是用到才启动，Muse 要先配对
+    const down = it.kind === 'service' && on && it.active === false && it.id !== 'tutor' && it.id !== 'muse';
     const badge = notInst ? '<span class="pill warn"><i></i>没装</span>' : down ? '<span class="pill warn"><i></i>没在运行</span>' : '';
     const mem = on && it.pss_mb ? ` · 占 ${Math.round(it.pss_mb)} MB 内存` : it.on_demand && !notInst ? ` · ${esc(it.on_demand)}` : '';
     const warnHtml = (it.warn && on) ? `<div class="plg-warn">${esc(it.warn)}</div>` : '';
@@ -10721,6 +10644,7 @@ function renderPlugins(data) {
         <div class="plg-title"><span>${esc(it.name)}</span>${badge}</div>
         <div class="plg-desc">${esc(it.desc)}${mem}</div>${warnHtml}
       </div>
+      ${it.id === 'didi' ? '<button type="button" class="btn sm" id="didiSettings">设置</button>' : ''}
       ${it.id === 'market' ? '<a class="btn sm" href="#market">设置</a>' : ''}
       ${it.id === 'remote_mic' && on ? '<a class="btn sm" href="#remote-mic">设置</a>' : ''}
       ${ctlHtml}
@@ -10742,20 +10666,12 @@ function renderPlugins(data) {
     </div>`;
   }).join('');
 }
-/* ---------- 主题商店 ----------
-   admin/web/theme-<主题>-<land|port>-<dark|light>.webp 是横竖屏 × 深浅色四张桌面实拍图。
-   预览按用户顺序从图末尾的底栏逐格取图。改格子或样式时需重拍并更新 _TS_SHOT_VER。
-   经典用 rk36。画报用 kit84（相框、点按、天气画报，第三块由 gw89 + mksheet84 更新），仅点按显示底栏。
-   小伙伴用 kit85（球球黑底、点按经典桌面）。窗景用 kit117 的 store.cjs + mkstore.py，透明图标按 _TS_VISTA 摆。
-   r89 只更新画报第三块（1218），r144 只更新窗景的单色 Muse 图标（1226）。 */
-let _themeStoreData = null;
-let _themeSelectedId = '';
+/* 主题商店主题图见 docs/CODE_MAP.md。改格子需重拍并更新 _TS_SHOT_VER。 */
+let _themeStoreData = null, _themeSelectedId = '';
 let _themeDraftOrder = [];
-let _themeDraftHidden = [];     // r86：草稿里关掉的底栏按钮（按主题默认顺序排，和保存的比较是否改过）
-let _themeBusy = false;
-let _themeRequest = 0;
-let _themePrevOrient = 'land';
-let _themePrevTone = '';
+let _themeDraftHidden = [];     // 按主题原序比较隐藏项
+let _themeBusy = false, _themeRequest = 0;
+let _themePrevOrient = 'land', _themePrevTone = '';
 let _themeHighlightId = '';
 let _themeGalView = 'idle';     // idle 平时或播放桌面 / clock 桌钟 / tap 展开应用
 
@@ -10767,7 +10683,7 @@ const _TS_DOCK_ICONS = {
   market: 'market',
   focus: 'sun',
   tools: 'grid',
-  messages: 'msg', home_assistant: 'house',
+  messages: 'msg', home_assistant: 'house', didi: 'taxi',
   server: 'gauge',
   tutor: 'photo',
   settings: 'gear',
@@ -10782,8 +10698,7 @@ const _TS_SHOT_GEO = {
   land: { w: 1280, h: 800, dock: [18, 676, 1244, 112], inset: 16, ai: [35.5, 18, 48], tiers: [[10, 6, 20, 48], [9, 8, 22, 52], [8, 9, 22, 52], [1, 10, 24, 56]] },
   port: { w: 800, h: 1280, dock: [16, 1156, 768, 112], inset: 18, ai: [15.6, 24, 42], tiers: [[10, 4, 16, 42], [9, 6, 20, 46], [8, 6, 22, 50], [1, 8, 24, 58]] },
 };
-// 窗景的底栏永远一排：放得下就平分；竖屏多于 fit 个时每格 step 宽、左右滑，边上露出半个（和 vista.js 的 dockFit 一样）。
-// 图标存成 cell 大小的格子，cols 是图里一排放几格；dock 是大屏上底栏的位置和左右留边（和 vista.css 的 #dock 一样）
+// 窗景单排滑动，尺寸对应 vista.js 的 dockFit 和 vista.css 的 #dock。
 const _TS_VISTA = {
   order: ['xiaozhi', 'muse', 'music', 'photos', 'focus', 'tools', 'messages', 'server', 'market', 'tutor', 'settings'], cell: [104, 84],
   land: { w: 1280, h: 800, cols: 11, dock: [32, 676, 1216, 100, 18] },
@@ -11909,14 +11824,9 @@ const marketUI = (() => {
       change(c => c.source === 'ths' ? { ...c, source: 'auto' } : c, { forget: true }, () => { $('mkResult').textContent = ''; toast('已删除同花顺密钥'); });
     }
   };
-  function saver() {
-    const sv = d.screensaver || {}, on = sv.enabled && sv.style === 'market';
-    $('mkSaver').textContent = on ? '改为翻页时钟' : '设为屏保';
-    $('mkSaverInfo').textContent = (on ? '屏保正在显示行情' : '没人用的时候轮流显示自选行情') + '。等待时间' + (sv.minutes ? '（' + sv.minutes + ' 分钟）' : '') + '和夜间设置跟系统一样。';
-  }
   function around() {
     $('mkFields').disabled = !d;
-    for (const id of ['mkToggle', 'mkSaver', 'mkSaverPreview', 'mkTest']) {
+    for (const id of ['mkToggle', 'mkTest']) {
       if ($(id)) $(id).disabled = busy || !d || (id !== 'mkToggle' && !d.enabled);
     }
     if ($('mkKeySave')) $('mkKeySave').disabled = busy || saving || !d;
@@ -11930,7 +11840,6 @@ const marketUI = (() => {
       if (cfg && cfg.source) sel.value = cfg.source;
     }
     $('mkKey').placeholder = d.key_saved ? '已保存，可替换' : '未配置'; $('mkForget').hidden = !d.key_saved;
-    saver();
   }
   async function run(action) {
     if (busy || !d) return;
@@ -11940,7 +11849,7 @@ const marketUI = (() => {
     if (action === 'toggle') plgBusy = true;
     ++loadSeq; abortLoad();
     around();
-    note(action === 'test' ? '正在逐个询问来源…' : action === 'preview_saver' ? '正在通知大屏预览…' : '正在处理…');
+    note(action === 'test' ? '正在逐个询问来源…' : '正在处理…');
     try {
       if (action === 'toggle') {
         const r = await api('api/plugins', { method: 'POST', json: { plugins: { market: !d.enabled } }, timeout: 40000 });
@@ -11954,32 +11863,18 @@ const marketUI = (() => {
         const msg = d.enabled ? '插件已启用' : '插件已关闭，设置仍可修改';
         note(msg); toast(d.enabled ? '金融行情已启用' : '金融行情已关闭');
         if (open && d.enabled) { hurry = 0; schedulePoll(2000); }
-      } else if (action === 'preview_saver') {
-        await api('api/market', { method: 'POST', json: { action: 'preview_saver' }, timeout: 15000 });
-        if (auth !== _authGen || !loggedIn) return;
-        note('大屏已切换为行情屏保预览'); toast('大屏已放出行情屏保，点屏幕即退出');
       } else {
-        const body = action === 'test'
-          ? { action }
-          : { action: 'saver', style: d.screensaver?.enabled && d.screensaver.style === 'market' ? 'flip' : 'market', enabled: true };
-        const r = await api('api/market', { method: 'POST', json: body, timeout: 22000 });
+        const r = await api('api/market', { method: 'POST', json: { action: 'test' }, timeout: 22000 });
         if (auth !== _authGen || !loggedIn) return;
-        if (action === 'saver') {
-          d.screensaver = r.screensaver;
-          const isMk = d.screensaver?.enabled && d.screensaver.style === 'market';
-          note(isMk ? '已设为行情屏保' : '已改为翻页时钟屏保');
-          toast(isMk ? '已设为行情屏保' : '屏保已改为翻页时钟');
-        } else {
-          take(r); note('每个来源都问过一遍了');
-          const entries = Object.entries(d.diagnostics || {});
-          $('mkResult').textContent = entries.length ? entries.map(([k, x]) => {
-            const name = (d.sources && d.sources[k]) || k;
-            const st = (x && x.status) || '未知';
-            const ms = Number(x && x.ms);
-            const dur = Number.isFinite(ms) ? (ms < 1000 ? Math.round(ms) + ' 毫秒' : (ms / 1000).toFixed(1) + ' 秒') : '';
-            return name + ' · ' + (st === '已连接' && dur ? '正常 · ' + dur : st);
-          }).join('\n') : '暂无来源诊断结果';
-        }
+        take(r); note('每个来源都问过一遍了');
+        const entries = Object.entries(d.diagnostics || {});
+        $('mkResult').textContent = entries.length ? entries.map(([k, x]) => {
+          const name = (d.sources && d.sources[k]) || k;
+          const st = (x && x.status) || '未知';
+          const ms = Number(x && x.ms);
+          const dur = Number.isFinite(ms) ? (ms < 1000 ? Math.round(ms) + ' 毫秒' : (ms / 1000).toFixed(1) + ' 秒') : '';
+          return name + ' · ' + (st === '已连接' && dur ? '正常 · ' + dur : st);
+        }).join('\n') : '暂无来源诊断结果';
       }
     } catch (e) {
       if (auth === _authGen && loggedIn && no === gen) {
@@ -11992,7 +11887,7 @@ const marketUI = (() => {
       if (auth === _authGen && loggedIn && d) { if (!queue.length) cfg = d.config; around(); render(); }
     }
   }
-  for (const [id, act] of [['mkTest', 'test'], ['mkToggle', 'toggle'], ['mkSaver', 'saver'], ['mkSaverPreview', 'preview_saver']]) {
+  for (const [id, act] of [['mkTest', 'test'], ['mkToggle', 'toggle']]) {
     if ($(id)) $(id).onclick = () => run(act);
   }
 
@@ -12083,7 +11978,6 @@ const marketUI = (() => {
       if ($('mkWatch')) $('mkWatch').replaceChildren();
       if ($('mkResult')) $('mkResult').textContent = '';
       if ($('mkCount')) $('mkCount').textContent = '';
-      if ($('mkSaverInfo')) $('mkSaverInfo').textContent = '';
       if ($('mkNote')) { $('mkNote').textContent = '正在读取…'; $('mkNote').classList.remove('bad'); }
       if ($('mkToggle')) $('mkToggle').textContent = '读取中…';
       if ($('mkForget')) $('mkForget').hidden = true;
@@ -12416,6 +12310,10 @@ async function applyPluginAction(body, msgOk) {
   }
 }
 $('cfgPage-features').addEventListener('click', e => {
+  if (e.target.closest('#didiSettings')) {
+    import('./didi_admin.js').then(() => loggedIn && window.tsDidiAdmin.open(api)).catch(() => toast('打车设置加载失败', 'error'));
+    return;
+  }
   const instBtn = e.target.closest('[data-plg-install]');
   if (instBtn) {
     const pid = instBtn.dataset.plgInstall;
@@ -15063,9 +14961,8 @@ function pfRenderHeaderPills() {
     st.remote_count ? `${st.remote_count} 张留在 NAS 上，不占大屏空间` : '',
     off > 0 ? `${off} 张先不播放` : '',
   ].filter(Boolean).join(' · ');
-  // 屏保：别的样式（Muse 桌面、纯黑）在大屏上设，这里只如实显示
   const pick = $('pfSaverSel'), on = sv.enabled !== false, style = sv.style || 'flip';
-  const extra = !on ? ['off', '屏保关着'] : PF_SAVERS[style] ? null : [style, { market: '行情看板', muse: 'Muse 桌面', black: '纯黑' }[style] || style];
+  const extra = !on ? ['off', '屏保关着'] : PF_SAVERS[style] ? null : [style, style === 'black' ? '纯黑' : style];
   pick.replaceChildren(...(extra ? [new Option(extra[1], extra[0])] : []), ...Object.entries(PF_SAVERS).map(([v, t]) => new Option(t, v)));
   pick.value = extra ? extra[0] : style;
   $('btnPfPreviewSaver').textContent = on ? '在大屏上看看' : '预览电子相框';

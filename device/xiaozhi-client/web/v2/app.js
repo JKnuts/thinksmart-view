@@ -1,8 +1,4 @@
-// The kiosk's base page (127.0.0.1:8090). It renders what the voice client streams on /events and sends the buttons back.
-// 2026-11-25 (Claude, the user's decision): 小麦 has no page of its own any more. Waking it shows the capsule and its
-// cards over whatever is on screen (home_overlay.js reads #messages and the events from here); this page keeps the settings
-// (with the conversation as one of its sections), the model sheet, Wi-Fi, the ringing alarm, toasts and the volume bar, and
-// a base screen for when the home page cannot be reached.
+// Kiosk shell at 8090. Share the event stream across all themes.
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const pad = n => String(n).padStart(2, '0');
@@ -13,8 +9,7 @@ const ui = {
   thread: { entry: null, messages: [] },
   ptt: false,
   alarms: { synced: true, items: [], missed: [], ringing: null, volume: 70, tone: 'coffee', tones: {} },
-  bluetooth: null,
-  airplay: null,
+  bluetooth: null, airplay: null,
 };
 
 const SUGGEST = [
@@ -35,10 +30,7 @@ function tick() {
   if ($('bigDate').textContent !== day) $('bigDate').textContent = day;
 }
 
-/* ---- sound level for the capsule's wave ---- */
-// The mic level (RMS) in decibels, so a quiet voice visibly moves the wave. Measured on the device
-// (2026-11-01, 9 listening turns): room noise -74..-80 dBFS with rare blips to -62, normal speech -60..-42 dBFS.
-// Noise stays 0, a quiet voice (-55) reaches ~30%, a normal one (-45) ~58%, a loud one (-30) 100%.
+// Capsule wave, mic RMS (dBFS). Room -80…-74, speech -60…-42. A quiet voice at -55 moves the wave ~30%.
 const MIC_FLOOR = -66, MIC_FULL = -30;   // dBFS
 const micLevel = rms => Math.min(1, Math.max(0, (20 * Math.log10(rms + 1e-6) - MIC_FLOOR) / (MIC_FULL - MIC_FLOOR)));
 
@@ -48,7 +40,6 @@ function modelName() {
   return cur ? cur.label : '模型';
 }
 const shownState = () => (ui.ptt ? 'listening' : ui.status.state);
-// the capsule and its notices (home_overlay.js) read the same data
 window.__tsUi = ui;
 const uiChanged = () => { try { window.dispatchEvent(new CustomEvent('ts-ui-data')); } catch (e) { /* no overlay */ } };
 
@@ -96,8 +87,7 @@ function openSheet(on) {
   syncSheetOpenClass();
 }
 
-// The page switches at once and the hub catches up; if it fails, back to what the client last said.
-// While a switch is on its way, the client's events about the old model don't flip the page back.
+// Show a switch immediately. Ignore the old model's events until success or rollback.
 const server = { models: null, thread: null };
 const seenThreads = {};   // entry -> the client's messages for that model, shown at once when switching to it
 let switching = null;
@@ -328,8 +318,7 @@ function bindSmartSlider(el, onScrub, onCommit) {
   });
 }
 
-// The conversation feeds the voice overlay even while Settings is unmounted.
-// Keep that node alive and move it into the sheet only for the duration of a visit.
+// Keep the conversation alive for the voice overlay when Settings unmounts.
 let settingsView = null, settingsLoad = null, settingsSection = true, settingsReleaseTimer = 0;
 let setSection = 'display', screenRevision = 0, dispPollTimer = 0, shellSeq = 0;
 const dispState = { loaded: false, auto: false, level: 100, lux: null, sensor_ok: false, dimmed: false };
@@ -369,17 +358,16 @@ function openSettingsSheet(section = true) {
       $(id).textContent = '';
     }
   }
-  const ticket = settingsLoad = { dispose };
+  const ticket = settingsLoad = {dispose};
   function script(name) {
     return new Promise((resolve, reject) => {
       const tag = document.createElement('script');
       function finish(ok) {
         const mount = tag.mountSettings;
-        delete tag.mountSettings;
         tag.onload = tag.onerror = null;
         tag.remove();
-        if (ok && typeof mount === 'function') resolve(mount);
-        else reject(new Error('无法加载 ' + name));
+        if (ok && typeof mount === 'function') return resolve(mount);
+        reject(Error('无法加载 ' + name));
       }
       tag.src = '/static/v2/' + name;
       tag.onload = () => finish(true);
@@ -389,19 +377,19 @@ function openSettingsSheet(section = true) {
     });
   }
   const deadline = setTimeout(() => abort.abort(), 12000);
-  const markup = fetch('/static/v2/settings.html', { signal: abort.signal }).then(r => {
-    if (!r.ok) throw new Error('设置页面读取失败');
+  const markup = fetch('/static/v2/settings.html', {signal: abort.signal}).then(r => {
+    if (!r.ok) throw Error('设置页面读取失败');
     return r.text();
   });
   const timeout = new Promise((_, reject) => abort.signal.addEventListener('abort', () => reject(new Error('设置加载超时')), { once: true }));
-  Promise.race([Promise.all([markup, script('settings_base.js'), script('settings.js')]), timeout]).then(([html, base, advanced]) => {
+  Promise.race([Promise.all([markup, script('settings_base.js'), script('settings.js'), script('settings_voice.js')]), timeout]).then(([html, base, advanced, voice]) => {
     if (settingsLoad !== ticket) return;
     const tpl = document.createElement('template');
     tpl.innerHTML = html;
     for (const id of ['settings', 'wifi']) $(id).append(...tpl.content.querySelector('#' + id).childNodes);
     $('chatSlot').replaceWith($('chatSection'));
     const view = base(listen, clean);
-    const saving = advanced(listen, clean);
+    const saving = advanced(listen, clean, voice);
     settingsView = { ...view, dispose, busy: () => view.busy() || saving() };
     applySettingsPluginVisibility(window.__tsPlugins);
     settingsView.open(settingsSection);
@@ -409,8 +397,7 @@ function openSettingsSheet(section = true) {
   }).catch(err => {
     if (settingsLoad !== ticket) return;
     settingsLoad = settingsView = null;
-    dispose();
-    console.error(err);
+    dispose(); console.error(err);
     toast('设置加载失败，请重试', 'error');
   }).finally(() => clearTimeout(deadline));
 }
@@ -539,7 +526,7 @@ function fmtTime(t) {
   return pad(d.getHours()) + ':' + pad(d.getMinutes());
 }
 
-// A reply grows sentence by sentence; attach optional native rich media card container (.msg-rich)
+// Growing reply with optional .msg-rich card.
 function fillMsg(el, m) {
   const txt = m.text || '';
   const ts = fmtTime(m.time);
@@ -720,7 +707,6 @@ function renderPending() {
   renderHead();
 }
 
-/* ---- overlays ---- */
 function toast(text, kind) { tsBubble(text, { kind }); }      // kind：'error'、'info'，不写就按文字认
 
 let hudTimer = null;
@@ -754,13 +740,25 @@ function restoreBotTools(msgs) {
     }
   }
 }
+let readingPanel, readingSeq = 0;
 const handlers = {
-  muse_card() {
-    window.dispatchEvent(new CustomEvent('ts-muse-card'));
+  async muse_reading(data) {
+    const active = ['preparing','waiting','playing'].includes(data?.status);
+    if (active && !ui.reading) window.dispatchEvent(new Event('ts-reading'));
+    ui.reading = active;
+    const seq = ++readingSeq;
+    if (!readingPanel && !data?.job_id) return;
+    try {
+      readingPanel ||= import('/static/v2/muse_reading.js');
+      const panel = await readingPanel;
+      if (seq === readingSeq) panel.render(data);
+    } catch { readingPanel = null; }
   },
+  muse_card() { window.dispatchEvent(new CustomEvent('ts-muse-card')); },
   snapshot(s) {
     if (ui.build && s.build && s.build !== ui.build) return location.reload();   // client restarted (deployed)
     ui.build = s.build;
+    handlers.muse_reading(s.muse_reading);
     showWakeLabel(s.wake_label);
     pttEnd();
     saveBotTools(ui.thread.messages);
@@ -1003,10 +1001,6 @@ function applySettingsPluginVisibility(flags) {
   }
   const svPhotoBtn = $('svStyleSeg')?.querySelector('button[data-sv-style="photo"]');
   if (svPhotoBtn) svPhotoBtn.hidden = f.photos === false;
-  const svMuseBtn = $('svStyleSeg')?.querySelector('button[data-sv-style="muse"]');
-  if (svMuseBtn) svMuseBtn.hidden = f.muse === false;
-  const svMarketBtn = $('svStyleSeg')?.querySelector('button[data-sv-style="market"]');
-  if (svMarketBtn) svMarketBtn.hidden = !f.market;
   settingsView?.refreshPlugins();
   if ($('settings')?.classList.contains('on')) {
     const curBtn = $('setNav')?.querySelector(`button[data-sec="${setSection}"]`);
@@ -1024,7 +1018,6 @@ function connectEvents() {
   });
 }
 
-/* ---- buttons ---- */
 function post(path, body) {
   const opts = { method: 'POST' };
   if (body) Object.assign(opts, { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
