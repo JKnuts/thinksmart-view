@@ -26,7 +26,9 @@ thinksmart-view 适配名单（M8 CD-18781Y / M10 SD-X501F，均为 1280x800 几
 
 ## OTA 注意
 
-上游 OTA 源在 thinksmart_ota.py 中写死为 fubin0478/thinksmart-view，
-配置文件改 repo 不生效；auto_update 开启时凌晨 03:30 自动更新会覆盖
-脚本类改动（overlay 受保护路径除外）。fork 维护期间应关闭 auto_update
-或在 fork 中改 DEFAULT_CONFIG 指向 fork 仓库并自建 Release。
+OTA 源已在 thinksmart_ota.py 的 DEFAULT_CONFIG 中改为 fork 仓库
+JKnuts/thinksmart-view，设备从 fork 的 GitHub Release 更新，适配改动
+随 Release 一起下发，不再被上游覆盖。发版规则：合并上游新版到
+sd-x701b 分支后，打大于上游的 vX.Y.Z tag 并建 Release（OTA 只认
+releases/latest 且 tag 必须是 vX.Y.Z 格式，下载该提交的源码 tarball）。
+配置文件 /etc/thinksmart-ota.json 的 repo 字段不生效，以 DEFAULT_CONFIG 为准。
